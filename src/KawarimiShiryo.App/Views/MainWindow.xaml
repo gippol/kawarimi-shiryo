@@ -1,0 +1,529 @@
+<Window x:Class="KawarimiShiryo.App.Views.MainWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:vm="clr-namespace:KawarimiShiryo.App.ViewModels"
+        xmlns:views="clr-namespace:KawarimiShiryo.App.Views"
+        Title="{Binding Title}"
+        Width="1280" Height="820" MinWidth="960" MinHeight="600"
+        WindowStartupLocation="CenterScreen">
+    <Window.Resources>
+        <BooleanToVisibilityConverter x:Key="BoolToVisibility" />
+        <views:NullToCollapsedConverter x:Key="NullToCollapsed" />
+    </Window.Resources>
+
+    <DockPanel>
+        <!-- 状態表示 -->
+        <Border DockPanel.Dock="Bottom" Padding="16,6" BorderThickness="0,1,0,0" BorderBrush="{DynamicResource ControlStrokeColorDefaultBrush}">
+            <DockPanel>
+                <ProgressBar DockPanel.Dock="Right" Width="200" Height="4" Value="{Binding ProgressValue}"
+                             IsIndeterminate="{Binding IsBusy}" Visibility="{Binding IsBusy, Converter={StaticResource BoolToVisibility}}" />
+                <TextBlock Text="{Binding StatusText}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+            </DockPanel>
+        </Border>
+
+        <!-- 次にやること -->
+        <Border DockPanel.Dock="Top" Margin="8,8,8,0" Padding="16,12" CornerRadius="8" BorderThickness="1"
+                Background="{DynamicResource CardBackgroundFillColorDefaultBrush}" BorderBrush="{DynamicResource ControlStrokeColorDefaultBrush}">
+            <DockPanel>
+                <ItemsControl DockPanel.Dock="Top" ItemsSource="{Binding Steps}" Margin="0,0,0,10" Focusable="False">
+                    <ItemsControl.ItemsPanel>
+                        <ItemsPanelTemplate>
+                            <StackPanel Orientation="Horizontal" />
+                        </ItemsPanelTemplate>
+                    </ItemsControl.ItemsPanel>
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate>
+                            <StackPanel Orientation="Horizontal">
+                                <Border x:Name="Chip" CornerRadius="12" Padding="10,3" BorderThickness="1"
+                                        BorderBrush="{DynamicResource ControlStrokeColorDefaultBrush}">
+                                    <TextBlock x:Name="ChipText" Text="{Binding Text}" FontSize="12" Opacity="0.6" />
+                                </Border>
+                                <TextBlock x:Name="Arrow" Text="›" Margin="8,0" VerticalAlignment="Center" Opacity="0.5" />
+                            </StackPanel>
+                            <DataTemplate.Triggers>
+                                <DataTrigger Binding="{Binding State}" Value="Current">
+                                    <Setter TargetName="Chip" Property="Background" Value="{DynamicResource AccentFillColorDefaultBrush}" />
+                                    <Setter TargetName="Chip" Property="BorderBrush" Value="{DynamicResource AccentFillColorDefaultBrush}" />
+                                    <Setter TargetName="ChipText" Property="Foreground" Value="{DynamicResource TextOnAccentFillColorPrimaryBrush}" />
+                                    <Setter TargetName="ChipText" Property="FontWeight" Value="SemiBold" />
+                                    <Setter TargetName="ChipText" Property="Opacity" Value="1" />
+                                </DataTrigger>
+                                <DataTrigger Binding="{Binding State}" Value="Done">
+                                    <Setter TargetName="ChipText" Property="Text" Value="{Binding Text, StringFormat=✓ {0}}" />
+                                    <Setter TargetName="ChipText" Property="Opacity" Value="0.9" />
+                                </DataTrigger>
+                                <DataTrigger Binding="{Binding Number}" Value="5">
+                                    <Setter TargetName="Arrow" Property="Visibility" Value="Collapsed" />
+                                </DataTrigger>
+                            </DataTemplate.Triggers>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center" Margin="16,0,0,0">
+                    <Button Content="{Binding GuideSecondaryLabel}" Command="{Binding GuideSecondaryCommand}"
+                            Visibility="{Binding GuideSecondaryLabel, Converter={StaticResource NullToCollapsed}}" />
+                    <Button Content="{Binding GuidePrimaryLabel}" Command="{Binding GuidePrimaryCommand}" Style="{StaticResource PrimaryButton}" Margin="0"
+                            AutomationProperties.AutomationId="GuidePrimary"
+                            Visibility="{Binding GuidePrimaryLabel, Converter={StaticResource NullToCollapsed}}" />
+                </StackPanel>
+                <StackPanel VerticalAlignment="Center">
+                    <TextBlock FontSize="15" FontWeight="SemiBold" TextWrapping="Wrap" AutomationProperties.AutomationId="GuideTitle">
+                        <Run Text="次にやること: " Foreground="{DynamicResource AccentTextFillColorPrimaryBrush}" /><Run Text="{Binding GuideTitle, Mode=OneWay}" />
+                    </TextBlock>
+                    <TextBlock Text="{Binding GuideDetail}" Style="{StaticResource Hint}" Margin="0,4,0,0" />
+                </StackPanel>
+            </DockPanel>
+        </Border>
+
+        <TabControl SelectedIndex="{Binding SelectedTab}" Margin="8,8,8,0" TabStripPlacement="Left">
+
+            <!-- ======================= 1. 案件 ======================= -->
+            <TabItem Header="1. 案件">
+                <Grid Margin="16">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="*" />
+                        <RowDefinition Height="Auto" />
+                    </Grid.RowDefinitions>
+                    <StackPanel>
+                        <TextBlock Style="{StaticResource PageTitle}" Text="案件を選ぶ" />
+                        <TextBlock Style="{StaticResource PageLead}"
+                                   Text="案件は、取引先やプロジェクトごとの置き換え設定のまとまりです。案件ごとに「辞書（必ず置き換える社名・製品名など）」「除外リスト（置き換えない値）」「元の値とダミーの対応表」を保存します。同じ案件なら、何度スキャンしても同じ値には同じダミーが付き、LLM の回答を元に戻すときもこの対応表を使います。" />
+                    </StackPanel>
+
+                    <StackPanel Grid.Row="1" Orientation="Horizontal">
+                        <ComboBox Width="280" ItemsSource="{Binding Projects}" SelectedItem="{Binding SelectedProjectName}" Margin="0,0,16,0" />
+                        <TextBlock Text="新しい案件名" VerticalAlignment="Center" Margin="0,0,8,0" />
+                        <TextBox Width="220" Text="{Binding NewProjectName, UpdateSourceTrigger=PropertyChanged}" Margin="0,0,8,0" AutomationProperties.AutomationId="NewProjectName" />
+                        <Button Content="案件を作る" Command="{Binding CreateProjectCommand}" />
+                    </StackPanel>
+                    <TextBlock Grid.Row="2" Style="{StaticResource Hint}" Margin="0,8,0,0" Text="{Binding MappingSummary}" />
+
+                    <Grid Grid.Row="3" Margin="0,8,0,0">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="2*" />
+                            <ColumnDefinition Width="24" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+                        <DockPanel>
+                            <TextBlock DockPanel.Dock="Top" Style="{StaticResource SectionTitle}" Text="辞書（案件固有の語）" />
+                            <TextBlock DockPanel.Dock="Top" Style="{StaticResource Hint}" Margin="0,0,0,6"
+                                       Text="全角・半角、空白の有無、株式会社・(株)・㈱ の違いは吸収します。ダミーを空にすると種類から自動で作ります。" />
+                            <StackPanel DockPanel.Dock="Bottom" Orientation="Horizontal" Margin="0,8,0,0">
+                                <Button Content="行を追加" Command="{Binding AddDictionaryRowCommand}" />
+                                <Button Content="選んだ行を削除" Command="{Binding RemoveDictionaryRowCommand}" CommandParameter="{Binding SelectedItem, ElementName=DictionaryGrid}" />
+                                <Button Content="辞書を保存" Style="{StaticResource PrimaryButton}" Command="{Binding SaveDictionaryCommand}" />
+                            </StackPanel>
+                            <TextBlock DockPanel.Dock="Bottom" Style="{StaticResource Warning}" Text="{Binding DictionaryWarnings}" Margin="0,6,0,0" />
+                            <DataGrid x:Name="DictionaryGrid" ItemsSource="{Binding DictionaryRows}" SelectionMode="Single" IsReadOnly="{Binding IsProjectMissing}">
+                                <DataGrid.Columns>
+                                    <DataGridTextColumn Header="語" Binding="{Binding Value}" Width="2*" />
+                                    <DataGridComboBoxColumn Header="種類" Width="*"
+                                                            ItemsSource="{x:Static vm:DictionaryRowViewModel.Categories}"
+                                                            SelectedValuePath="Id" DisplayMemberPath="Name"
+                                                            SelectedValueBinding="{Binding Category}" />
+                                    <DataGridTextColumn Header="ダミー（任意）" Binding="{Binding Dummy}" Width="*" />
+                                </DataGrid.Columns>
+                            </DataGrid>
+                        </DockPanel>
+
+                        <DockPanel Grid.Column="2">
+                            <TextBlock DockPanel.Dock="Top" Style="{StaticResource SectionTitle}" Text="除外リスト" />
+                            <TextBlock DockPanel.Dock="Top" Style="{StaticResource Hint}" Margin="0,0,0,6"
+                                       Text="確認画面で採用しなかった値です。次回のスキャンでも除外として表示します。" />
+                            <Button DockPanel.Dock="Bottom" HorizontalAlignment="Left" Margin="0,8,0,0" Content="除外をやめる"
+                                    Command="{Binding RemoveExclusionCommand}" CommandParameter="{Binding SelectedExclusion}" />
+                            <ListBox ItemsSource="{Binding ExclusionRows}" SelectedItem="{Binding SelectedExclusion}" />
+                        </DockPanel>
+                    </Grid>
+
+                    <CheckBox Grid.Row="4" Margin="0,12,0,0" IsChecked="{Binding KeepDecisionLog}"
+                              Content="判定ログ（元の値を含む）を案件フォルダに残す ― 7日を過ぎたものは自動で削除します" />
+                </Grid>
+            </TabItem>
+
+            <!-- ======================= 2. スキャン ======================= -->
+            <TabItem Header="2. スキャン">
+                <DockPanel Margin="16">
+                    <StackPanel DockPanel.Dock="Top">
+                        <TextBlock Style="{StaticResource PageTitle}" Text="入力フォルダを選んでスキャン" />
+                        <TextBlock Style="{StaticResource PageLead}"
+                                   Text="Word・Excel・PowerPoint・テキスト・CSV を1回だけ解析し、表のセルには列見出しと行ラベルを付けて検出します。入力ファイルは書き換えません。" />
+                        <DockPanel Margin="0,0,0,8">
+                            <Button DockPanel.Dock="Right" Content="スキャン" Style="{StaticResource PrimaryButton}" Command="{Binding ScanCommand}" Margin="8,0,0,0"
+                                    views:GuideHighlight.Key="Scan" AutomationProperties.AutomationId="Scan" />
+                            <Button DockPanel.Dock="Right" Content="参照…" Command="{Binding BrowseInputCommand}" Margin="8,0,0,0"
+                                    views:GuideHighlight.Key="BrowseInput" />
+                            <TextBox Text="{Binding InputFolder, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.AutomationId="InputFolder" />
+                        </DockPanel>
+                        <CheckBox IsChecked="{Binding UseNer}" Margin="0,0,0,2"
+                                  Content="NER（BERT）で人名・社名・製品名・施設名を推定する ― 辞書やラベルが無い文中の名前も拾います" />
+                        <TextBlock Style="{StaticResource Hint}" Text="{Binding NerStatus}" Margin="28,0,0,8" />
+                        <TextBlock Text="{Binding ScanSummary}" TextWrapping="Wrap" />
+                        <TextBlock Style="{StaticResource SectionTitle}" Text="出力しないファイル" />
+                        <TextBlock Style="{StaticResource Hint}" Margin="0,0,0,6"
+                                   Text="迷ったら出力しません。読めない・解析できない・暗号化されたファイルと、Office / LibreOffice のロックファイルは出力に含めません。" />
+                    </StackPanel>
+                    <DataGrid ItemsSource="{Binding SkippedFiles}" IsReadOnly="True">
+                        <DataGrid.Columns>
+                            <DataGridTextColumn Header="ファイル" Binding="{Binding RelativePath}" Width="2*" />
+                            <DataGridTextColumn Header="理由" Binding="{Binding ReasonText}" Width="*" />
+                            <DataGridTextColumn Header="詳細" Binding="{Binding Detail}" Width="2*" />
+                        </DataGrid.Columns>
+                    </DataGrid>
+                </DockPanel>
+            </TabItem>
+
+            <!-- ======================= 3. 確認 ======================= -->
+            <TabItem Header="3. 確認">
+                <Grid Margin="16">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="2*" />
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="*" />
+                    </Grid.RowDefinitions>
+                    <StackPanel>
+                        <TextBlock Style="{StaticResource PageTitle}" Text="機密の一覧を確認" />
+                        <TextBlock Style="{StaticResource PageLead}" Text="{Binding ReviewSummary}" />
+                    </StackPanel>
+
+                    <DockPanel Grid.Row="1" Margin="0,0,0,8">
+                        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                            <Button Content="表示中をすべて採用" Command="{Binding AcceptFilteredCommand}" />
+                            <Button Content="表示中をすべて除外" Command="{Binding ExcludeFilteredCommand}" />
+                            <Button Content="選んだ値を辞書に登録" Command="{Binding AddSelectedToDictionaryCommand}" />
+                            <Button Content="書き出しの画面へ" Style="{StaticResource PrimaryButton}" Command="{Binding GoToExportCommand}" Margin="0"
+                                    views:GuideHighlight.Key="GoExport" AutomationProperties.AutomationId="GoExport" />
+                        </StackPanel>
+                        <StackPanel Orientation="Horizontal">
+                            <TextBox Width="200" Text="{Binding FilterText, UpdateSourceTrigger=PropertyChanged}" ToolTip="値・ダミーで絞り込む" Margin="0,0,8,0" />
+                            <ComboBox Width="160" ItemsSource="{Binding CategoryFilterChoices}" SelectedValuePath="Id" DisplayMemberPath="Name"
+                                      SelectedValue="{Binding FilterCategory}" Margin="0,0,8,0" />
+                            <ComboBox Width="120" ItemsSource="{Binding StatusFilterChoices}" SelectedItem="{Binding FilterStatus}" />
+                        </StackPanel>
+                    </DockPanel>
+
+                    <DataGrid Grid.Row="2" ItemsSource="{Binding EntriesView}" SelectedItem="{Binding SelectedEntry}" SelectionMode="Single">
+                        <DataGrid.Columns>
+                            <DataGridTemplateColumn Header="採用" Width="56" SortMemberPath="IsAccepted">
+                                <DataGridTemplateColumn.CellTemplate>
+                                    <DataTemplate>
+                                        <CheckBox IsChecked="{Binding IsAccepted, UpdateSourceTrigger=PropertyChanged}" HorizontalAlignment="Center" />
+                                    </DataTemplate>
+                                </DataGridTemplateColumn.CellTemplate>
+                            </DataGridTemplateColumn>
+                            <DataGridTextColumn Header="値" Binding="{Binding Display}" Width="2*" IsReadOnly="True" />
+                            <DataGridTextColumn Header="種類" Binding="{Binding CategoryName}" Width="110" IsReadOnly="True" />
+                            <DataGridTextColumn Header="か所" Binding="{Binding Count}" Width="56" IsReadOnly="True" />
+                            <DataGridTextColumn Header="ファイル" Binding="{Binding FileCount}" Width="64" IsReadOnly="True" />
+                            <DataGridTextColumn Header="置換の範囲" Binding="{Binding Spread}" Width="120" IsReadOnly="True" />
+                            <DataGridTextColumn Header="検出器" Binding="{Binding Detectors}" Width="120" IsReadOnly="True" />
+                            <DataGridTextColumn Header="根拠" Binding="{Binding Reason}" Width="2*" IsReadOnly="True" />
+                            <DataGridTextColumn Header="ダミー（編集可）" Binding="{Binding Dummy}" Width="2*" />
+                            <DataGridTextColumn Header="" Binding="{Binding NewMark}" Width="48" IsReadOnly="True" />
+                        </DataGrid.Columns>
+                    </DataGrid>
+
+                    <StackPanel Grid.Row="3">
+                        <TextBlock Style="{StaticResource Warning}" Text="{Binding DummyError}" Margin="0,6,0,0" />
+                        <TextBlock Style="{StaticResource SectionTitle}" Text="選んだ値の出現箇所" />
+                    </StackPanel>
+                    <DataGrid Grid.Row="4" ItemsSource="{Binding SelectedOccurrences}" IsReadOnly="True">
+                        <DataGrid.Columns>
+                            <DataGridTextColumn Header="ファイル" Binding="{Binding FilePath}" Width="*" />
+                            <DataGridTextColumn Header="場所" Binding="{Binding Location}" Width="*" />
+                            <DataGridTextColumn Header="前後の文" Binding="{Binding Snippet}" Width="3*" />
+                            <DataGridTextColumn Header="根拠" Binding="{Binding Reason}" Width="*" />
+                        </DataGrid.Columns>
+                    </DataGrid>
+                </Grid>
+            </TabItem>
+
+            <!-- ======================= 4. 書き出しと検証 ======================= -->
+            <TabItem Header="4. 書き出しと検証">
+                <Grid Margin="16">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="2*" />
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="*" />
+                    </Grid.RowDefinitions>
+                    <StackPanel>
+                        <TextBlock Style="{StaticResource PageTitle}" Text="書き出しと検証" />
+                        <TextBlock Style="{StaticResource PageLead}"
+                                   Text="一時フォルダに書き出し、置換とは別の経路で読み直して「一覧の値が残っていないか」「検出器を当て直して新たに当たるものがないか」を確認します。検出がゼロになるか、すべて確認済みになるまで確定できません。" />
+                        <DockPanel Margin="0,0,0,8">
+                            <Button DockPanel.Dock="Right" Content="書き出して検証" Style="{StaticResource PrimaryButton}" Command="{Binding ExportCommand}" Margin="8,0,0,0"
+                                    views:GuideHighlight.Key="Export" AutomationProperties.AutomationId="Export" />
+                            <Button DockPanel.Dock="Right" Content="参照…" Command="{Binding BrowseOutputCommand}" Margin="8,0,0,0"
+                                    views:GuideHighlight.Key="BrowseOutput" />
+                            <TextBox Text="{Binding OutputFolder, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.AutomationId="OutputFolder" ToolTip="出力先の親フォルダ（この下に masked_日時 フォルダを作ります）" />
+                        </DockPanel>
+                        <TextBlock Text="{Binding ExportSummary}" TextWrapping="Wrap" Margin="0,0,0,8" />
+                        <!-- 書き出した結果に対する操作: 左が「決める」、右が「見る」 -->
+                        <DockPanel Margin="0,0,0,8">
+                            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                                <Button Content="置換前後を比較" Command="{Binding ShowCompareCommand}" />
+                                <Button Content="出力フォルダを開く" Command="{Binding OpenFolderCommand}" CommandParameter="{Binding FinalFolder}" Margin="0" />
+                            </StackPanel>
+                            <StackPanel Orientation="Horizontal">
+                                <Button Content="確定" Style="{StaticResource PrimaryButton}" Command="{Binding CommitCommand}"
+                                        views:GuideHighlight.Key="Commit" AutomationProperties.AutomationId="Commit" />
+                                <Button Content="破棄" Command="{Binding DiscardCommand}" ToolTip="書き出した一時ファイルを捨てて、確認の画面からやり直します" />
+                            </StackPanel>
+                        </DockPanel>
+                        <!-- 検証で見つかったものに対する操作は、その一覧の見出しに並べる -->
+                        <DockPanel Margin="0,12,0,6">
+                            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Bottom">
+                                <Button Content="一覧に追加して確認へ戻る" Command="{Binding AddFindingsToCatalogCommand}" />
+                                <Button Content="選んだファイルを出力から外す" Command="{Binding ExcludeFindingFileCommand}" CommandParameter="{Binding SelectedFinding}" Margin="0" />
+                            </StackPanel>
+                            <TextBlock Style="{StaticResource SectionTitle}" Text="検証で見つかったもの" Margin="0" VerticalAlignment="Bottom" />
+                        </DockPanel>
+                    </StackPanel>
+
+                    <DataGrid Grid.Row="1" ItemsSource="{Binding FindingRows}" SelectedItem="{Binding SelectedFinding}" SelectionMode="Single">
+                        <DataGrid.Columns>
+                            <DataGridTemplateColumn Header="確認済み" Width="72" SortMemberPath="Acknowledged">
+                                <DataGridTemplateColumn.CellTemplate>
+                                    <DataTemplate>
+                                        <CheckBox IsChecked="{Binding Acknowledged, UpdateSourceTrigger=PropertyChanged}" HorizontalAlignment="Center" />
+                                    </DataTemplate>
+                                </DataGridTemplateColumn.CellTemplate>
+                            </DataGridTemplateColumn>
+                            <DataGridTextColumn Header="内容" Binding="{Binding KindText}" Width="150" IsReadOnly="True" />
+                            <DataGridTextColumn Header="ファイル" Binding="{Binding OutputPath}" Width="*" IsReadOnly="True" />
+                            <DataGridTextColumn Header="場所" Binding="{Binding Location}" Width="*" IsReadOnly="True" />
+                            <DataGridTextColumn Header="値" Binding="{Binding Value}" Width="*" IsReadOnly="True" />
+                            <DataGridTextColumn Header="種類" Binding="{Binding CategoryName}" Width="100" IsReadOnly="True" />
+                            <DataGridTextColumn Header="詳細" Binding="{Binding Detail}" Width="2*" IsReadOnly="True" />
+                        </DataGrid.Columns>
+                    </DataGrid>
+
+                    <TextBlock Grid.Row="2" Style="{StaticResource SectionTitle}" Text="書き出したファイル / 出力しなかったファイル" />
+                    <Grid Grid.Row="3">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="16" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+                        <DataGrid ItemsSource="{Binding ExportedFiles}" IsReadOnly="True">
+                            <DataGrid.Columns>
+                                <DataGridTextColumn Header="出力側の名前" Binding="{Binding OutputPath}" Width="*" />
+                                <DataGridTextColumn Header="形式" Binding="{Binding Format}" Width="90" />
+                            </DataGrid.Columns>
+                        </DataGrid>
+                        <DataGrid Grid.Column="2" ItemsSource="{Binding ExportSkipped}" IsReadOnly="True">
+                            <DataGrid.Columns>
+                                <DataGridTextColumn Header="ファイル" Binding="{Binding RelativePath}" Width="*" />
+                                <DataGridTextColumn Header="理由" Binding="{Binding ReasonText}" Width="*" />
+                            </DataGrid.Columns>
+                        </DataGrid>
+                    </Grid>
+                </Grid>
+            </TabItem>
+
+            <!-- ======================= 比較 ======================= -->
+            <TabItem Header="　置換前後の比較">
+                <Grid Margin="16">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="*" />
+                    </Grid.RowDefinitions>
+                    <StackPanel>
+                        <TextBlock Style="{StaticResource PageTitle}" Text="置換前と置換後の比較" />
+                        <TextBlock Style="{StaticResource PageLead}" Text="{Binding CompareSummary}" />
+                        <DockPanel Margin="0,0,0,8">
+                            <TextBlock DockPanel.Dock="Left" Width="70" VerticalAlignment="Center" Text="ファイル" />
+                            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Margin="8,0,0,0">
+                                <TextBlock Text="絞り込み" VerticalAlignment="Center" Margin="0,0,8,0" />
+                                <TextBox Width="200" Text="{Binding CompareFilterText, UpdateSourceTrigger=PropertyChanged}" ToolTip="文字で絞り込む" Margin="0,0,12,0" />
+                                <CheckBox Content="変更のない箇所も表示" IsChecked="{Binding ShowUnchangedRows}" VerticalAlignment="Center" />
+                            </StackPanel>
+                            <ComboBox ItemsSource="{Binding CompareFiles}" SelectedItem="{Binding SelectedCompareFile}" DisplayMemberPath="Display"
+                                      AutomationProperties.AutomationId="CompareFile" />
+                        </DockPanel>
+                        <TextBlock Style="{StaticResource Hint}" Margin="0,0,0,8">
+                            <Run Text="置換前" Background="#66E84848" FontWeight="SemiBold" /><Run Text=" の部分が " /><Run Text="置換後" Background="#663CB371" FontWeight="SemiBold" /><Run Text=" に置き換わります。強調部分にマウスを乗せると種類を表示します。" />
+                        </TextBlock>
+                    </StackPanel>
+
+                    <DataGrid Grid.Row="1" ItemsSource="{Binding CompareView}" IsReadOnly="True" SelectionMode="Single"
+                              VirtualizingPanel.ScrollUnit="Pixel" AutomationProperties.AutomationId="CompareGrid">
+                        <DataGrid.Columns>
+                            <DataGridTextColumn Header="場所" Binding="{Binding Location}" Width="180">
+                                <DataGridTextColumn.ElementStyle>
+                                    <Style TargetType="TextBlock">
+                                        <Setter Property="TextWrapping" Value="Wrap" />
+                                    </Style>
+                                </DataGridTextColumn.ElementStyle>
+                            </DataGridTextColumn>
+                            <DataGridTextColumn Header="部分" Binding="{Binding KindName}" Width="90" />
+                            <DataGridTemplateColumn Header="置換前" Width="*">
+                                <DataGridTemplateColumn.CellTemplate>
+                                    <DataTemplate>
+                                        <TextBlock TextWrapping="Wrap" Margin="4,2" views:HighlightText.Pieces="{Binding BeforePieces}" />
+                                    </DataTemplate>
+                                </DataGridTemplateColumn.CellTemplate>
+                            </DataGridTemplateColumn>
+                            <DataGridTemplateColumn Header="置換後" Width="*">
+                                <DataGridTemplateColumn.CellTemplate>
+                                    <DataTemplate>
+                                        <TextBlock TextWrapping="Wrap" Margin="4,2" views:HighlightText.IsAfter="True" views:HighlightText.Pieces="{Binding AfterPieces}" />
+                                    </DataTemplate>
+                                </DataGridTemplateColumn.CellTemplate>
+                            </DataGridTemplateColumn>
+                            <DataGridTextColumn Header="備考" Binding="{Binding Note}" Width="120">
+                                <DataGridTextColumn.ElementStyle>
+                                    <Style TargetType="TextBlock">
+                                        <Setter Property="TextWrapping" Value="Wrap" />
+                                    </Style>
+                                </DataGridTextColumn.ElementStyle>
+                            </DataGridTextColumn>
+                        </DataGrid.Columns>
+                    </DataGrid>
+                </Grid>
+            </TabItem>
+
+            <!-- ======================= 5. 復元 ======================= -->
+            <TabItem Header="5. 復元">
+                <Grid Margin="16">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="2*" />
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="*" />
+                    </Grid.RowDefinitions>
+                    <StackPanel>
+                        <TextBlock Style="{StaticResource PageTitle}" Text="LLM の回答を元に戻す" />
+                        <TextBlock Style="{StaticResource PageLead}" Text="{Binding RestoreSummary}" />
+                    </StackPanel>
+
+                    <Grid Grid.Row="1">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+                        <TextBox Text="{Binding RestoreInputText, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.AutomationId="RestoreInputText" AcceptsReturn="True" AcceptsTab="True"
+                                 TextWrapping="Wrap" VerticalScrollBarVisibility="Auto" VerticalContentAlignment="Top" ToolTip="LLM の回答を貼り付け" />
+                        <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="12,0">
+                            <Button Content="元に戻す →" Style="{StaticResource PrimaryButton}" Command="{Binding RestoreTextCommand}" Margin="0,0,0,8" />
+                            <Button Content="コピー" Command="{Binding CopyRestoredCommand}" Margin="0" />
+                        </StackPanel>
+                        <TextBox Grid.Column="2" Text="{Binding RestoreOutputText}" AutomationProperties.AutomationId="RestoreOutputText" IsReadOnly="True" TextWrapping="Wrap"
+                                 VerticalScrollBarVisibility="Auto" VerticalContentAlignment="Top" />
+                    </Grid>
+
+                    <StackPanel Grid.Row="2" Margin="0,12,0,0">
+                        <TextBlock Style="{StaticResource SectionTitle}" Text="戻ってきたファイルを元に戻す" />
+                        <DockPanel Margin="0,0,0,6">
+                            <Button DockPanel.Dock="Right" Content="参照…" Command="{Binding BrowseRestoreInputCommand}" Margin="8,0,0,0" />
+                            <TextBlock DockPanel.Dock="Left" Width="90" VerticalAlignment="Center" Text="入力フォルダ" />
+                            <TextBox Text="{Binding RestoreInputFolder, UpdateSourceTrigger=PropertyChanged}" />
+                        </DockPanel>
+                        <DockPanel Margin="0,0,0,6">
+                            <Button DockPanel.Dock="Right" Content="参照…" Command="{Binding BrowseRestoreOutputCommand}" Margin="8,0,0,0" />
+                            <TextBlock DockPanel.Dock="Left" Width="90" VerticalAlignment="Center" Text="出力先" />
+                            <TextBox Text="{Binding RestoreOutputFolder, UpdateSourceTrigger=PropertyChanged}" />
+                        </DockPanel>
+                        <StackPanel Orientation="Horizontal">
+                            <Button Content="ファイルを元に戻す" Style="{StaticResource PrimaryButton}" Command="{Binding RestoreFolderCommand}" />
+                            <Button Content="出力フォルダを開く" Command="{Binding OpenFolderCommand}" CommandParameter="{Binding RestoredFolder}" />
+                        </StackPanel>
+                    </StackPanel>
+
+                    <TextBlock Grid.Row="3" Style="{StaticResource SectionTitle}" Text="元に戻せなかったダミー（LLM が形を崩したもの、存在しない番号など）" />
+                    <DataGrid Grid.Row="4" ItemsSource="{Binding UnresolvedRows}" IsReadOnly="True">
+                        <DataGrid.Columns>
+                            <DataGridTextColumn Header="ダミー" Binding="{Binding Value}" Width="*" />
+                            <DataGridTextColumn Header="ファイル" Binding="{Binding FilePath}" Width="*" />
+                            <DataGridTextColumn Header="場所" Binding="{Binding Location}" Width="*" />
+                        </DataGrid.Columns>
+                    </DataGrid>
+                </Grid>
+            </TabItem>
+
+            <!-- ======================= 診断 ======================= -->
+            <TabItem Header="診断">
+                <ScrollViewer VerticalScrollBarVisibility="Auto">
+                    <StackPanel Margin="16">
+                        <TextBlock Style="{StaticResource PageTitle}" Text="自己診断" />
+                        <TextBlock Style="{StaticResource PageLead}" Text="起動時に確認した結果です。エラーには内側の例外まで含めて表示します。" />
+                        <DataGrid ItemsSource="{Binding DiagnosticItems}" IsReadOnly="True" MaxHeight="260">
+                            <DataGrid.Columns>
+                                <DataGridTextColumn Header="項目" Binding="{Binding Name}" Width="200" />
+                                <DataGridTextColumn Header="状態" Binding="{Binding StatusText}" Width="70" />
+                                <DataGridTextColumn Header="内容" Binding="{Binding Detail}" Width="*" />
+                            </DataGrid.Columns>
+                        </DataGrid>
+
+                        <DockPanel Margin="0,12,0,0">
+                            <Button DockPanel.Dock="Right" Content="ルールを読み直す" Command="{Binding ReloadRulesCommand}" Margin="0" />
+                            <TextBlock Style="{StaticResource SectionTitle}" Text="ルールの例文テスト" />
+                        </DockPanel>
+                        <DataGrid ItemsSource="{Binding RuleChecks}" IsReadOnly="True" MaxHeight="320">
+                            <DataGrid.Columns>
+                                <DataGridCheckBoxColumn Header="合格" Binding="{Binding Passed}" Width="56" />
+                                <DataGridTextColumn Header="ルール" Binding="{Binding RuleId}" Width="200" />
+                                <DataGridTextColumn Header="ファイル" Binding="{Binding Source}" Width="140" />
+                                <DataGridTextColumn Header="結果" Binding="{Binding Message}" Width="*" />
+                            </DataGrid.Columns>
+                        </DataGrid>
+
+                        <TextBlock Style="{StaticResource SectionTitle}" Text="照合前の正規化（変換する文字の一覧）" />
+                        <DataGrid ItemsSource="{Binding NormalizationRows}" IsReadOnly="True">
+                            <DataGrid.Columns>
+                                <DataGridTextColumn Header="変換前" Binding="{Binding From}" Width="*" />
+                                <DataGridTextColumn Header="変換後" Binding="{Binding To}" Width="120" />
+                                <DataGridTextColumn Header="説明" Binding="{Binding Note}" Width="*" />
+                            </DataGrid.Columns>
+                        </DataGrid>
+
+                        <TextBlock Style="{StaticResource SectionTitle}" Text="ルールを追加（例文で当たり方を確かめてから追加）" />
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="140" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="Auto" />
+                            </Grid.RowDefinitions>
+                            <TextBlock Text="ID" VerticalAlignment="Center" />
+                            <TextBox Grid.Column="1" Text="{Binding TesterId, UpdateSourceTrigger=PropertyChanged}" Margin="0,0,0,6" />
+                            <TextBlock Grid.Row="1" Text="種類" VerticalAlignment="Center" />
+                            <ComboBox Grid.Row="1" Grid.Column="1" Width="220" HorizontalAlignment="Left" Margin="0,0,0,6"
+                                      ItemsSource="{Binding AllCategories}" SelectedValuePath="Id" DisplayMemberPath="Name" SelectedValue="{Binding TesterCategory}" />
+                            <TextBlock Grid.Row="2" Text="正規表現" VerticalAlignment="Center" />
+                            <DockPanel Grid.Row="2" Grid.Column="1" Margin="0,0,0,6">
+                                <CheckBox DockPanel.Dock="Right" Content="大文字小文字を区別しない" IsChecked="{Binding TesterIgnoreCase}" Margin="8,0,0,0" />
+                                <TextBox Text="{Binding TesterPattern, UpdateSourceTrigger=PropertyChanged}" FontFamily="Consolas" />
+                            </DockPanel>
+                            <TextBlock Grid.Row="3" Text="当たるべき例文&#x0a;（1行に1つ）" />
+                            <TextBox Grid.Row="3" Grid.Column="1" Text="{Binding TesterMustMatch, UpdateSourceTrigger=PropertyChanged}" AcceptsReturn="True" Height="72"
+                                     VerticalContentAlignment="Top" Margin="0,0,0,6" />
+                            <TextBlock Grid.Row="4" Text="当たってはいけない&#x0a;例文（1行に1つ）" />
+                            <TextBox Grid.Row="4" Grid.Column="1" Text="{Binding TesterMustNotMatch, UpdateSourceTrigger=PropertyChanged}" AcceptsReturn="True" Height="72"
+                                     VerticalContentAlignment="Top" Margin="0,0,0,6" />
+                            <StackPanel Grid.Row="5" Grid.Column="1" Orientation="Horizontal">
+                                <Button Content="試す" Command="{Binding TestRuleCommand}" />
+                                <Button Content="ルールに追加" Style="{StaticResource PrimaryButton}" Command="{Binding AddUserRuleCommand}" />
+                            </StackPanel>
+                        </Grid>
+                        <TextBox Text="{Binding TesterResult}" IsReadOnly="True" TextWrapping="Wrap" FontFamily="Consolas" Margin="0,8,0,0" MinHeight="80" />
+                    </StackPanel>
+                </ScrollViewer>
+            </TabItem>
+        </TabControl>
+    </DockPanel>
+</Window>

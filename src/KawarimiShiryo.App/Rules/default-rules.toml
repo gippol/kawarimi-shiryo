@@ -1,0 +1,467 @@
+# ==============================================================================
+# kawarimi-shiryo 既定ルール（default-rules.toml）
+#
+# すべてのルールに「当たるべき例文（must_match）」と「当たってはいけない例文（must_not_match）」を
+# 書きます。例文が1件でも失敗したルールは読み込まれず、「診断」画面に表示されます。
+# 同じ確認はテスト（RuleFileTests）でも行うので、CI で退行に気づけます。
+#
+# 照合は正規化後の文字列に対して行います（全角英数字・記号は半角、全角スペースは半角。
+# 全角コロン「：」は変換しません）。例文も同じ正規化をしてから照合します。
+#
+# 案件固有の語（社名・製品名など）はここに書かず、案件の辞書に登録してください。
+# ==============================================================================
+
+[settings]
+# この文字数未満の値は、見つかった場所以外へ広げない（「田中」が「田中央」に当たるのを防ぐ）
+min_propagate_length = 4
+
+# 表の見出しによく使う語。セルの値がこれと同じなら見出しとみなし、文脈ルールで拾わない
+header_words = [
+    "会社名", "部署", "部署名", "氏名", "役職", "電話", "電話番号", "携帯", "携帯番号", "代表電話", "FAX",
+    "メール", "メールアドレス", "住所", "所在地", "郵便番号", "備考", "拠点", "拠点名", "拠点コード",
+    "用途", "種別", "区分", "カテゴリ", "値", "説明", "項目", "内容", "状態", "日付", "期限", "保守期限",
+    "製品名", "設置拠点", "管理者", "担当", "入館窓口", "金額", "数量", "VLAN", "管理IP", "IPアドレス",
+]
+
+[allowlist]
+# 機密として扱わない値（完全一致・正規化後）
+values = [
+    "example.com", "example.org", "example.net", "localhost",
+    "127.0.0.1", "0.0.0.0", "::1", "255.255.255.0", "255.255.255.255",
+    "00000000-0000-0000-0000-000000000000",
+    "Anonymous",
+    # 一般的な技術用語・製品（NER が製品名と推定しやすいもの）
+    "IPv4", "IPv6", "MAC", "SSID", "BSSID", "VLAN", "DNS", "DHCP", "VPN", "NAT", "LAN", "WAN", "Wi-Fi",
+    "API", "URL", "CSV", "JSON", "XML", "YAML", "PDF", "README", "TODO", "FIXME",
+    "Windows", "Linux", "macOS", "Excel", "Word", "PowerPoint", "Office", "Teams", "Outlook",
+    "AWS", "Azure", "GCP", "GitHub", "Python", "Java", "JavaScript", "TypeScript", "C#", ".NET",
+    "openpyxl", "python-docx",
+]
+
+# ------------------------------------------------------------------------------
+# 1. 鍵・トークン
+# ------------------------------------------------------------------------------
+[[rules]]
+id = "aws-access-key"
+category = "secret"
+priority = 60
+pattern = '\b(?:AKIA|ASIA)[0-9A-Z]{16}\b'
+must_match = ["aws_access_key_id = AKIAIOSFODNN7EXAMPLE"]
+must_not_match = ["AKIA で始まる ID", "AKIAIOSFODNN7EXAMPLEXX"]
+
+[[rules]]
+id = "labeled-secret-key"
+category = "secret"
+priority = 60
+pattern = '''(?<=(?:aws_secret_access_key|secret_access_key|secret_key|シークレットキー(?:（[^）]*）|\([^)]*\))?)\s*[:=：]\s*)[A-Za-z0-9/+=_-]{24,80}'''
+ignore_case = true
+must_match = ["aws_secret_access_key = wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY", "シークレットキー：abcdEFGH1234ijklMNOP5678qrst"]
+must_not_match = ["secret_key = short", "シークレットキーは管理者が保管"]
+
+[[rules]]
+id = "api-token-prefixed"
+category = "secret"
+priority = 60
+# 日本語に直接隣接しても検出できるよう \b ではなく英数字の前後否定で区切る
+pattern = '(?<![A-Za-z0-9_-])(?:tok|sk|pk|rk)_(?:live|test|demo|dev|stg|staging|prod|sandbox)_[A-Za-z0-9_-]{16,}(?![A-Za-z0-9_-])|\b(?:ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9]{20,}\b|\bgithub_pat_[A-Za-z0-9_]{20,}\b|\bxox[baprs]-[A-Za-z0-9-]{10,}\b'
+must_match = ["トークン：tok_demo_8f2aKx91LmQz7Pq3", "ghp_abcdefghijklmnopqrstuvwxyz0123456789", "キーはsk_prod_4eC39HqLyjWDarjtT1zdp7dcです"]
+must_not_match = ["tok_demo_ という接頭辞", "sk_live_short"]
+
+[[rules]]
+id = "bearer-token"
+category = "secret"
+priority = 60
+pattern = '(?<=Bearer\s+)[A-Za-z0-9\-._~+/]{16,}=*'
+must_match = ["Authorization: Bearer abcdef0123456789abcdef"]
+must_not_match = ["Bearer トークンを使う", "Bearer short"]
+
+[[rules]]
+id = "jwt-token"
+category = "secret"
+priority = 60
+pattern = '\beyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\b'
+must_match = ["eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.dozjgNryP4J3jVmNHl0w5N_XgL0n3I9PlFUP0THsR8U"]
+must_not_match = ["eyJ で始まる文字列", "eyJhbGciOiJIUzI1NiJ9"]
+
+[[rules]]
+id = "well-known-api-key"
+category = "secret"
+priority = 60
+# Google (AIza…) / OpenAI・Anthropic (sk-…) / GitLab (glpat-) / npm (npm_) / Hugging Face (hf_)
+# sk- は数字を含む 20 文字以上に限定（"sk-learn" のような語を拾わない）
+pattern = '(?<![A-Za-z0-9_-])(?:AIza[0-9A-Za-z_-]{35}|sk-(?=[A-Za-z0-9_-]*\d)[A-Za-z0-9_-]{20,}|glpat-[A-Za-z0-9_-]{20,}|npm_[A-Za-z0-9]{36}|hf_[A-Za-z0-9]{30,})(?![A-Za-z0-9_-])'
+must_match = ["sk-proj-abc123def456ghi789jkl0", "AIzaSyA1234567890abcdefghijklmnopqrstuv"]
+must_not_match = ["scikit-learn は sk-learn とも書く", "sk-abcdefghijklmnopqrstuvwxyz"]
+
+[[rules]]
+id = "basic-auth"
+category = "secret"
+priority = 60
+pattern = '''(?<=Authorization["']?\s*[:=]\s*["']?Basic\s+)[A-Za-z0-9+/]{8,}={0,2}'''
+ignore_case = true
+must_match = ["Authorization: Basic dXNlcjpwYXNzd29yZA=="]
+must_not_match = ["Basic プランを契約", "Authorization: Basic"]
+
+[[rules]]
+id = "azure-account-key"
+category = "secret"
+priority = 60
+pattern = '''(?<=(?:AccountKey|SharedAccessKey|SharedAccessSignature|sig)\s*=\s*)[A-Za-z0-9+/%=]{20,}'''
+ignore_case = true
+must_match = ["AccountKey=abcdefghijklmnopqrstuvwxyz0123456789=="]
+must_not_match = ["AccountKey=", "AccountKey は Azure ポータルで確認"]
+
+[[rules]]
+id = "generic-secret-assignment"
+category = "secret"
+priority = 55
+# SECRET / TOKEN / PASSWORD / API_KEY などで終わる名前への代入（.env, JSON, YAML 等）。
+# 英字と数字を両方含む 8 文字以上の値のみ。${VAR} や <your-token> のようなプレースホルダーは除外
+pattern = '''(?<=\b[A-Za-z0-9_.-]*(?:SECRET|TOKEN|PASSWORD|PASSWD|PWD|API_?KEY|ACCESS_?KEY|PRIVATE_?KEY)["']?\s*[:=]\s*["']?)(?![$<{%])(?=[^\s"'#;,]*\d)(?=[^\s"'#;,]*[A-Za-z])[^\s"'#;,]{8,}'''
+ignore_case = true
+must_match = ["API_KEY=abc123def456", "client_secret: \"s3cr3tValue99\""]
+must_not_match = ["PASSWORD=${DB_PASSWORD}", "TOKEN=<your-token>", "API_KEY=abcdefghij"]
+
+[[rules]]
+id = "base64-block-line"
+category = "secret"
+priority = 55
+# PEM 形式の鍵の本文など、1行まるごとの Base64（テキストファイルは1行ずつ照合するため）
+pattern = '^(?=.*\d)(?=.*[a-z])(?=.*[A-Z])[A-Za-z0-9+/]{40,}={0,2}$'
+must_match = ["MIIEvQIBADANBgkqhkiG9w0BAQEFAASCBKcwggSjAgEAAoIBAQC7VJTUt9Us8cKj"]
+must_not_match = ["abcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyz", "MIIEvQIBADANBgkqhkiG9w0BAQEFAASCBKcwggSjAgEAAoIBAQC7 の説明"]
+
+# ------------------------------------------------------------------------------
+# 2. 接続文字列・パスワード・アカウント
+# ------------------------------------------------------------------------------
+[[rules]]
+id = "connstr-password"
+category = "password"
+pattern = '''(?<=(?:Password|Pwd|Passwd|ClientSecret|ApiKey|AccessToken)\s*[:=]\s*["']?)[^\s;,"'`]+'''
+ignore_case = true
+must_match = ["Server=db01;Password=P@ssw0rd!;", "pwd: hunter2"]
+must_not_match = ["Password Policy を確認", "パスワードポリシー"]
+
+[[rules]]
+id = "jp-labeled-password"
+category = "password"
+# 日本語ラベルの直後の値。「パスワードは定期的に変更」のような文章を拾わないよう、値は英数字と ASCII 記号のみ
+pattern = '''(?<=(?:パスワード|パスフレーズ|暗証番号|接続キー|事前共有キー|セキュリティキー|ネットワークキー|暗号化キー|PSK)(?:表記|文字列)?(?:（[^）\r\n]*）|\([^)\r\n]*\))?[ ]*(?:[:：=]|は)[ ]*[「『"']?)(?![$<{%*])[A-Za-z0-9!#$%&*+\-./=?@^_~]{4,64}'''
+must_match = ["パスワード：Hunter2pass", "初期パスワードは abc12345 です", "PSK（事前共有キー）: Corp#2024wifi"]
+must_not_match = ["パスワードは定期的に変更してください", "パスワード：別紙参照"]
+
+[[rules]]
+id = "connstr-user"
+category = "account"
+pattern = '''(?<=(?:User\s*Id|Uid|Username)\s*=\s*)[^\s;,"'`]+'''
+ignore_case = true
+must_match = ["Server=db01;User Id=sa_admin;Password=x"]
+must_not_match = ["User Interface の改善", "Username の欄"]
+
+[[rules]]
+id = "connstr-server"
+category = "host"
+pattern = '''(?<=(?:Server|Data\s*Source)\s*=\s*)[^\s;,"'`]+'''
+ignore_case = true
+must_match = ["Server=db01.corp.example;Database=Sales"]
+must_not_match = ["Server 側で処理する", "Data Source の設定"]
+
+[[rules]]
+id = "connstr-database"
+category = "other"
+pattern = '''(?<=(?:Database|Initial\s*Catalog)\s*=\s*)[^\s;,"'`]+'''
+ignore_case = true
+must_match = ["Server=db01;Database=SalesDb;"]
+must_not_match = ["Database 設計書", "Initial Catalog とは"]
+
+[[rules]]
+id = "service-account"
+category = "account"
+pattern = '(?<![A-Za-z0-9_-])svc[_-][A-Za-z0-9_-]{3,}(?![A-Za-z0-9_-])'
+ignore_case = true
+must_match = ["実行ユーザー svc_orion_batch で動かす", "svc-backup"]
+must_not_match = ["advsvc_backup", "svc_ab"]
+
+[[rules]]
+id = "domain-account"
+category = "domain-account"
+# DOMAIN\user 形式。相対パス（src\Foo）と区別できないため、同じ行の前 60 文字以内か、直後（「でログイン」など）にラベルがある場合のみ
+pattern = '''(?<=(?:アカウント|ユーザー|ユーザ|ログイン|ログオン|サインイン|Account|User|Login|Logon)[^\r\n]{0,60}?)(?<![A-Za-z0-9_.\\-])[A-Za-z][A-Za-z0-9-]{1,14}\\[A-Za-z0-9._-]{2,64}(?![A-Za-z0-9._\\-])|(?<![A-Za-z0-9_.\\-])[A-Za-z][A-Za-z0-9-]{1,14}\\[A-Za-z0-9._-]{2,64}(?![A-Za-z0-9._\\-])(?=[ ]?(?:で|を|の|に|は)?[ ]?(?:アカウント|ユーザー|ユーザ|ログイン|ログオン|サインイン|Account|User|Login|Logon))'''
+ignore_case = true
+must_match = ['ログインアカウント：aot\m-saegusa', 'Logon user: CORP\tyamada', 'aot\m-saegusa でログインする']
+must_not_match = ['src\Foo を参照', 'ユーザー向けの C:\Program Files', 'src\Foo を参照してからログイン画面の説明を読む']
+
+# ------------------------------------------------------------------------------
+# 3. ネットワーク・URL・パス
+# ------------------------------------------------------------------------------
+[[rules]]
+id = "email-address"
+category = "email"
+pattern = '\b[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}\b'
+must_match = ["連絡先: rena.saegusa@corp.example", "ＲＥＮＡ＠ＣＯＲＰ．ＥＸＡＭＰＬＥ"]
+must_not_match = ["@mention だけ", "user@localhost"]
+
+[[rules]]
+id = "url-credentials"
+category = "password"
+pattern = '''(?<=://)[^\s/:@"'<>]+:[^\s/@"'<>]+(?=@)'''
+must_match = ["https://admin:secret@db.example.org/"]
+must_not_match = ["https://example.org/", "http://host:8080/"]
+
+[[rules]]
+id = "s3-bucket-uri"
+category = "url"
+pattern = '''s3://[a-zA-Z0-9._-]+(?:/[^\s"'`<>]*)?'''
+must_match = ["s3://my-bucket/path/file.csv"]
+must_not_match = ["s3 のバケット", "s3:/broken"]
+
+[[rules]]
+id = "slack-webhook"
+category = "url"
+priority = 60
+pattern = '''https://hooks\.slack\.com/(?:services|workflows|triggers)/[A-Za-z0-9/_-]+'''
+must_match = ["https://hooks.slack.com/services/T000/B000/XXXXXXXX"]
+must_not_match = ["https://slack.com/", "https://hooks.slack.com/"]
+
+[[rules]]
+id = "teams-webhook"
+category = "url"
+priority = 60
+pattern = '''https://[A-Za-z0-9.-]+\.(?:webhook\.office\.com|logic\.azure\.com)(?::\d+)?/[^\s"'<>]*'''
+must_match = ["https://contoso.webhook.office.com/webhookb2/abc"]
+must_not_match = ["https://office.com/", "https://www.microsoft.com/"]
+
+[[rules]]
+id = "internal-domain-url"
+category = "url"
+pattern = '''https?://[a-zA-Z0-9.-]+\.(?:internal|local|corp|lan|intranet)\b[^\s"'`<>]*'''
+must_match = ["https://wiki.corp/page/123", "http://portal.intranet"]
+must_not_match = ["https://example.com/", "https://corp.example.com/"]
+
+[[rules]]
+id = "internal-hostname"
+category = "host"
+pattern = '\b[a-zA-Z0-9-]+(?:\.[a-zA-Z0-9-]+)*\.(?:internal|local|corp|lan|intranet)\b'
+must_match = ["db01.internal に接続", "fs01.tokyo.corp"]
+must_not_match = ["localhost", "corp.example.com"]
+
+[[rules]]
+id = "ipv4-address"
+category = "ip"
+# v2.4.1.0 / Ver.2.4.1.0 / バージョン 2.4.1.0 のようなバージョン番号は除外
+pattern = '(?<![\d.])(?<!(?:\b[vV]|(?i:\bver(?:sion)?)\.?\s*:?\s*|バージョン\s*:?\s*))(?:(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)\.){3}(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)(?![\d.])'
+must_match = ["サーバー 192.168.10.25 に接続", "１０．０．０．１"]
+must_not_match = ["v2.4.1.0", "バージョン 2.4.1.0", "1.2.3.4.5"]
+
+[[rules]]
+id = "ipv6-address"
+category = "ipv6"
+# 完全表記と "::" 省略表記（C++ の std::vector 等を拾わないよう 16 進数のみ・6 文字以上）
+pattern = '(?<![:\w])(?=[0-9A-Fa-f:]{6,})(?:(?:[0-9A-Fa-f]{1,4}:){7}[0-9A-Fa-f]{1,4}|(?:[0-9A-Fa-f]{1,4}:){1,6}(?::[0-9A-Fa-f]{1,4}){1,6})(?![:\w])'
+must_match = ["2001:0db8:85a3:0000:0000:8a2e:0370:7334", "fe80::1ff:fe23:4567:890a"]
+must_not_match = ["std::vector", "時刻 12:30:45", "IPv6：未設定"]
+
+[[rules]]
+id = "mac-address"
+category = "mac"
+pattern = '\b(?:[0-9A-Fa-f]{2}[:-]){5}[0-9A-Fa-f]{2}\b'
+must_match = ["00:1A:2B:3C:4D:5E", "00-1A-2B-3C-4D-5E"]
+must_not_match = ["12:30:45", "00:1A:2B:3C:4D"]
+
+[[rules]]
+id = "windows-user-path"
+category = "user-path"
+# 「C:\Users\Taro Yamada\...」のように空白を含むユーザー名は、直後に \ か引用符が続く場合のみ空白ごと置換する
+pattern = '''[A-Za-z]:\\Users\\(?:[A-Za-z0-9._-]+(?: [A-Za-z0-9._-]+)+(?=\\|["'<>|])|[^\\"\s<>|]+)'''
+must_match = ['C:\Users\Taro Yamada\Documents', 'C:\Users\tyamada\AppData']
+must_not_match = ['C:\Program Files', 'C:\Users']
+
+[[rules]]
+id = "windows-user-path-slash"
+category = "user-path"
+pattern = '''[A-Za-z]:/Users/(?:[A-Za-z0-9._-]+(?: [A-Za-z0-9._-]+)+(?=/|["'<>|])|[^/"\s<>|]+)'''
+must_match = ["file:///C:/Users/tyamada/a.txt"]
+must_not_match = ["C:/Program Files", "C:/Users"]
+
+# ------------------------------------------------------------------------------
+# 4. 会社名・人名・電話番号・識別子
+# ------------------------------------------------------------------------------
+[[rules]]
+id = "jp-company-name"
+category = "company"
+priority = 40
+pattern = '(?:(?:株式会社|有限会社|合同会社|合資会社|合名会社|\(株\)|㈱)[ ]?[\p{IsCJKUnifiedIdeographs}\p{IsCJKUnifiedIdeographsExtensionA}\p{IsCJKCompatibilityIdeographs}々〆ヵヶァ-ヶーa-zA-Z0-9・&]{1,24}|[\p{IsCJKUnifiedIdeographs}\p{IsCJKUnifiedIdeographsExtensionA}\p{IsCJKCompatibilityIdeographs}々〆ヵヶァ-ヶーa-zA-Z0-9・&]{1,24}(?:株式会社|有限会社|合同会社|合資会社|合名会社|\(株\)|㈱))'
+must_match = ["株式会社オリオン電機", "オリオン電機株式会社の担当", "（株）オリオン電機"]
+must_not_match = ["株式会社とは", "会社の規定"]
+
+[[rules]]
+id = "jp-person-name"
+category = "person"
+priority = 40
+# 「作成者：山田 太郎」のようなラベルの後ろ、または「山田さん」「三枝様」のような敬称の前（敬称は残す）
+pattern = '(?:(?<=(?:作成者|担当者?|起票者|承認者|記入者|報告者)[ ]*[:：][ ]*)[\p{IsCJKUnifiedIdeographs}\p{IsCJKUnifiedIdeographsExtensionA}々〆ヵヶぁ-んァ-ヶー]{1,6}(?:[ ][\p{IsCJKUnifiedIdeographs}\p{IsCJKUnifiedIdeographsExtensionA}々〆ヵヶぁ-んァ-ヶー]{1,6})?|(?<![\p{IsCJKUnifiedIdeographs}\p{IsCJKUnifiedIdeographsExtensionA}々〆ヵヶぁ-んァ-ヶー])(?!(?:仕様|同様|多様|模様|異様|各様|一様|左様|貴様|神様|奥様|王様|姫様|殿様|皆様|客様|貴社様|御社様|担当者?様|管理者様|社長様|部長様|課長様|摂氏|華氏|彼氏|源氏|平氏|宮殿|神殿|社殿|本殿|拝殿|御殿))[\p{IsCJKUnifiedIdeographs}\p{IsCJKUnifiedIdeographsExtensionA}々〆ヵヶ]{1,5}(?:[ ][\p{IsCJKUnifiedIdeographs}\p{IsCJKUnifiedIdeographsExtensionA}々〆ヵヶ]{1,5})?(?=様(?![書子式相態々])|さん|氏(?![名族])|殿(?!堂)))'
+must_match = ["担当者：山田 太郎", "三枝玲奈さんに確認", "作成者: 佐藤"]
+must_not_match = ["お客様各位", "皆様へ", "仕様書を参照", "氏名を記入"]
+
+[[rules]]
+id = "jp-phone-number"
+category = "phone"
+# ハイフン区切り / ハイフンなし携帯番号 / 括弧表記 / 空白区切り / +81 国際表記（全角は正規化で半角になる）
+pattern = '(?<![\d-])(?:0[5789]0-\d{4}-\d{4}|0120-\d{3}-\d{3}|0800-\d{3}-\d{4}|0\d{1,4}-\d{1,4}-\d{4}|0[789]0\d{8}|0\d{1,4}\(\d{1,4}\)\d{4}|\(0\d{1,4}\) ?\d{1,4}-\d{4}|(?=(?:\d ?){10,11}(?!\d))0\d{1,4} \d{1,4} \d{4}|\+81[- ]?\(?0?\)?\d{1,4}[- ]?\d{1,4}[- ]?\d{4})(?![\d-])'
+must_match = ["TEL 03-5555-0181", "０３－５５５５－０１８１", "090-1234-5678", "03(5555)0181", "+81-3-5555-0181"]
+must_not_match = ["2024-01-15", "1-2-3", "03-5555-018"]
+
+[[rules]]
+id = "project-code"
+category = "project"
+pattern = '\bPRJ-[A-Z0-9]+(?:-[A-Z0-9]+)+\b'
+must_match = ["案件 PRJ-2024-ORION の件"]
+must_not_match = ["PRJ のこと", "PRJ-"]
+
+[[rules]]
+id = "serial-number"
+category = "serial"
+pattern = '''(?:(?<=(?:(?:端末|製品|機器|本体|デバイス)?シリアル(?:番号|No\.?|ナンバー)?|製造番号|ロット番号|管理番号|個体識別番号|(?i:Serial(?:\s*(?:No\.?|Number))?|S/N))\s*[:=：]\s*)[A-Za-z0-9][A-Za-z0-9\-_/]{4,32}|\b(?:SN|SER|SERIAL|LOT|DEV|UNIT|EQUIP|ASSET|FW|HW|PCB|PROD)-(?=[A-Z0-9-]*\d)[A-Z0-9]+(?:-[A-Z0-9]+)+(?![A-Za-z0-9]))'''
+must_match = ["シリアル番号：SN-2024-00123", "S/N: ABC12345", "管理番号 = A1B2C3D4"]
+must_not_match = ["SN-ABC-DEF", "シリアル番号は本体の裏"]
+
+[[rules]]
+id = "wifi-ssid"
+category = "ssid"
+# SSID の直後に「:」「は」や括弧・引用符があるときの値（BSSID は除外、値は ASCII のみ）
+pattern = '''(?<=(?<![A-Za-z])SSID(?:名)?(?:\s*(?:[:：=]|は)\s*[「『"']?|\s*[「『"']))[!#-&(-~]{1,32}?(?=[」』"'\s、。,;)]|$)'''
+ignore_case = true
+must_match = ["SSID：CORP-WIFI-5G", "SSID は「guest01」です"]
+must_not_match = ["BSSID：00:11:22:33:44:55", "SSID の設定方法"]
+
+[[rules]]
+id = "labeled-model-number"
+category = "model"
+# 型番・AP名などのラベルの直後の短い識別子（ラベル無しだと誤検知が多いもの）
+pattern = '''(?<=(?:型番|型式|品番|機種|モデル|SKU|AP\s*名|機器名|Model(?:\s*No\.?)?|P/N)\s*(?:[:：=]|は)\s*[「『"']?)[A-Za-z0-9][A-Za-z0-9_./-]{2,40}'''
+must_match = ["型番：KVE-8200", "AP名: AP-TKY-12"]
+must_not_match = ["型番は別紙を参照", "モデルの説明"]
+
+# ------------------------------------------------------------------------------
+# 5. 住所・個人番号・カード番号
+# ------------------------------------------------------------------------------
+[[rules]]
+id = "jp-postal-code"
+category = "postal"
+# 〒 や「郵便番号」が付いた番号だけ（表のセルなどラベルの無い場所へは機密の一覧から広げる）
+pattern = '(?<=〒[ ]?|郵便番号[ ]*[:：]?[ ]*)\d{3}-?\d{4}(?!\d)'
+must_match = ["〒650-0000 兵庫県", "郵便番号：6500000"]
+must_not_match = ["650-0000", "〒650-00000"]
+
+[[rules]]
+id = "jp-address"
+category = "address"
+# 都道府県 + 市区町村郡 + 町名・番地
+pattern = '(?:北海道|東京都|(?:京都|大阪)府|(?:青森|岩手|宮城|秋田|山形|福島|茨城|栃木|群馬|埼玉|千葉|神奈川|新潟|富山|石川|福井|山梨|長野|岐阜|静岡|愛知|三重|滋賀|兵庫|奈良|和歌山|鳥取|島根|岡山|広島|山口|徳島|香川|愛媛|高知|福岡|佐賀|長崎|熊本|大分|宮崎|鹿児島|沖縄)県)[\p{IsCJKUnifiedIdeographs}\p{IsCJKUnifiedIdeographsExtensionA}々〆ヵヶァ-ヶー]{1,12}?[市区町村郡](?:[\p{IsCJKUnifiedIdeographs}\p{IsCJKUnifiedIdeographsExtensionA}々〆ヵヶァ-ヶー0-9]|-|の|[ ](?=[0-9]+(?:-|条|丁目|番|号)))*'
+must_match = ["兵庫県神戸市中央区港島1-2-3", "東京都千代田区丸の内一丁目"]
+must_not_match = ["東京都内の会議", "大阪府の方針"]
+
+[[rules]]
+id = "credit-card-number"
+category = "card"
+priority = 60
+# 16 桁（4-4-4-4）/ 15 桁（AMEX: 4-6-5）/ 14 桁（Diners: 4-6-4）。Luhn で誤検知を抑える
+pattern = '(?<![\d-])(?:[2-6]\d{3}([- ]?)\d{4}\1\d{4}\1\d{4}|3[47]\d{2}([- ]?)\d{6}\2\d{5}|3[0689]\d{2}([- ]?)\d{6}\3\d{4})(?![\d-])'
+validator = "luhn"
+must_match = ["カード 4111-1111-1111-1111", "4111111111111111"]
+must_not_match = ["4111-1111-1111-1112", "1234-5678"]
+
+[[rules]]
+id = "jp-my-number"
+category = "mynumber"
+priority = 60
+# 「マイナンバー」「個人番号」の直後の 12 桁のみ（チェックデジット検証あり）
+pattern = '(?<=(?:マイナンバー|個人番号)[ ]*[:：]?[ ]*)\d{4}[- ]?\d{4}[- ]?\d{4}(?![\d-])'
+validator = "mynumber"
+must_match = ["マイナンバー：1234 5678 9018"]
+must_not_match = ["マイナンバー：1234 5678 9010", "1234 5678 9018"]
+
+# ==============================================================================
+# 文脈ルール（表の列見出し・行ラベル・左隣のセルが labels に当たるとき、セルの値全体を対象にする）
+# positions: column_header / row_label / left_label（省略時はすべて）
+# value_pattern: セルの値全体（前後の空白を除く）がこの形のときだけ対象にする
+# ==============================================================================
+[[context_rules]]
+id = "ctx-password"
+category = "password"
+labels = ["パスワード", "Password", "暗証番号", "パスフレーズ", "PSK", "事前共有キー", "ネットワークキー", "接続キー", "セキュリティキー", "暗号化キー"]
+value_pattern = '(?![$<{%*])[\x21-\x7E]{4,64}'
+must_match = [{ label = "パスワード", value = "Hunter2pass" }, { label = "Wi-Fi パスワード", value = "Corp#2024wifi" }]
+must_not_match = [{ label = "パスワード", value = "別紙参照" }, { label = "備考", value = "Hunter2pass" }]
+
+[[context_rules]]
+id = "ctx-postal"
+category = "postal"
+labels = ["郵便番号", "〒"]
+value_pattern = '〒?[ ]?\d{3}-?\d{4}'
+must_match = [{ label = "郵便番号", value = "530-0001" }, { label = "〒", value = "5300001" }]
+must_not_match = [{ label = "郵便番号", value = "未定" }, { label = "電話", value = "530-0001" }]
+
+[[context_rules]]
+id = "ctx-ssid"
+category = "ssid"
+labels = ["SSID", "ネットワーク名"]
+value_pattern = '[\x21-\x7E](?:[\x20-\x7E]{0,30}[\x21-\x7E])?'
+must_match = [{ label = "SSID", value = "corp-wifi-5G" }, { label = "ネットワーク名", value = "Guest Net" }]
+must_not_match = [{ label = "SSID", value = "（なし）" }, { label = "場所", value = "corp-wifi-5G" }, { label = "BSSID / MAC", value = "VLAN-120" }]
+
+[[context_rules]]
+id = "ctx-domain-account"
+category = "domain-account"
+labels = ["アカウント", "ユーザー名", "ユーザ名", "ユーザーID", "ログインID", "サインインID", "Username", "Account"]
+value_pattern = '[A-Za-z][A-Za-z0-9-]{0,14}\\[A-Za-z0-9._-]{2,64}'
+must_match = [{ label = "Windowsアカウント", value = 'aot\m-saegusa' }]
+must_not_match = [{ label = "アカウント", value = "m-saegusa" }, { label = "パス", value = 'aot\m-saegusa' }]
+
+[[context_rules]]
+id = "ctx-account"
+category = "account"
+labels = ["アカウント", "ユーザー名", "ユーザ名", "ユーザーID", "ログインID", "サインインID", "Username", "Account"]
+value_pattern = '(?=.*[A-Za-z])[A-Za-z0-9._@-]{2,64}'
+must_match = [{ label = "ログインID", value = "m-saegusa" }]
+must_not_match = [{ label = "アカウント", value = "管理者に確認" }, { label = "ログインID", value = "12" }]
+
+[[context_rules]]
+id = "ctx-host"
+category = "host"
+labels = ["ホスト名", "Hostname", "サーバー名", "サーバ名", "コンピューター名", "コンピュータ名", "PC名", "端末名"]
+value_pattern = '[A-Za-z0-9][A-Za-z0-9._-]{1,62}'
+must_match = [{ label = "ホスト名", value = "TKY-FS01" }]
+must_not_match = [{ label = "ホスト名", value = "未定" }, { label = "備考", value = "TKY-FS01" }]
+
+[[context_rules]]
+id = "ctx-model"
+category = "model"
+labels = ["型番", "型式", "品番", "機種", "モデル", "Model", "AP名", "機器名"]
+value_pattern = '(?=.*\d)[A-Za-z0-9][A-Za-z0-9_./ -]{2,40}'
+must_match = [{ label = "型番", value = "KVE-8200" }, { label = "AP名", value = "AP-TKY-12" }]
+must_not_match = [{ label = "型番", value = "別紙参照" }, { label = "型番", value = "ABC" }]
+
+[[context_rules]]
+id = "ctx-serial"
+category = "serial"
+labels = ["シリアル", "製造番号", "S/N", "Serial", "管理番号", "資産番号"]
+value_pattern = '(?=.*\d)[A-Za-z0-9][A-Za-z0-9_/-]{3,32}'
+must_match = [{ label = "シリアル番号", value = "SN2024-00123" }]
+must_not_match = [{ label = "シリアル番号", value = "本体の裏" }, { label = "台数", value = "SN2024-00123" }]
+
+[[context_rules]]
+id = "ctx-person"
+category = "person"
+labels = ["氏名", "担当者", "作成者", "名前", "承認者", "責任者", "起票者"]
+value_pattern = '(?!(?:未定|なし|不明|未設定|調整中|全員|各位|同上)$)[\p{IsCJKUnifiedIdeographs}\p{IsCJKUnifiedIdeographsExtensionA}々〆ヵヶぁ-んァ-ヶー]{1,6}(?: [\p{IsCJKUnifiedIdeographs}\p{IsCJKUnifiedIdeographsExtensionA}々〆ヵヶぁ-んァ-ヶー]{1,6})?'
+must_match = [{ label = "担当者", value = "三枝 玲奈" }, { label = "氏名", value = "山田太郎" }]
+must_not_match = [{ label = "担当者", value = "未定" }, { label = "部署", value = "山田太郎" }]
+
+[[context_rules]]
+id = "ctx-company"
+category = "company"
+labels = ["会社名", "顧客名", "取引先", "社名", "Customer", "顧客"]
+value_pattern = '(?![-ー―]+$)\S.{1,40}'
+must_match = [{ label = "顧客名", value = "オリオン電機" }]
+must_not_match = [{ label = "顧客名", value = "-" }, { label = "部署", value = "オリオン電機" }]

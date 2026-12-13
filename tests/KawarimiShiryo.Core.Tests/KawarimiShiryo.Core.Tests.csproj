@@ -1,0 +1,36 @@
+﻿<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="coverlet.collector" Version="6.0.4" />
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.14.1" />
+    <PackageReference Include="xunit" Version="2.9.3" />
+    <PackageReference Include="xunit.runner.visualstudio" Version="3.1.4" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Using Include="Xunit" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\KawarimiShiryo.Core\KawarimiShiryo.Core.csproj" />
+    <ProjectReference Include="..\..\src\KawarimiShiryo.Ner.Onnx\KawarimiShiryo.Ner.Onnx.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- 既定ルールファイルの例文テストを CI で回すため、アプリ同梱のルールをテストにも配置する -->
+    <None Include="..\..\src\KawarimiShiryo.App\Rules\default-rules.toml" Link="Rules\default-rules.toml">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </None>
+    <None Update="Evaluation\evaluation.toml">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </None>
+  </ItemGroup>
+
+</Project>

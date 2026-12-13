@@ -1,0 +1,48 @@
+namespace KawarimiShiryo.Core.Detection.Ner;
+
+/// <summary>NER エンジンが見つけた固有表現1つ。位置は渡したテキストの位置（UTF-16）。</summary>
+public sealed record NerSpan(int Start, int Length, string Label, double Score)
+{
+    public int End => Start + Length;
+}
+
+/// <summary>
+/// 固有表現抽出のエンジン。BERT（ONNX）・GiNZA（別プロセス）など、実装を差し替えられるようにする。
+/// ラベルはエンジン固有のまま返し、機密の種類への対応は <see cref="NerLabels"/> で行う。
+/// </summary>
+public interface INerEngine
+{
+    /// <summary>診断画面・根拠に出す名前（例: 「BERT（xlm-roberta-ner-japanese）」）。</summary>
+    string Name { get; }
+
+    /// <summary>ラベルの一覧（診断画面用）。</summary>
+    IReadOnlyList<string> Labels { get; }
+
+    IReadOnlyList<NerSpan> Recognize(string text);
+}
+
+/// <summary>
+/// エンジンのラベルを機密の種類に対応させる。Stockmark の Wikipedia NER データセットの略号（PER・ORG など）と日本語名、
+/// GiNZA（拡張固有表現 ENE）のラベルを扱う。対応の無いラベル（地名・イベントなど）は機密として扱わない。
+/// </summary>
+public static class NerLabels
+{
+    public static string? ToCategory(string label)
+    {
+        var l = StripBio(label);
+        return l switch
+        {
+            "PER" or "PERSON" or "人名" or "Person" => SecretCategory.Person,
+            "ORG" or "ORG-P" or "ORG-O" or "ORGANIZATION" or "法人名" or "政治的組織名" or "その他の組織名"
+                or "Company" or "Corporation_Other" or "Organization_Other" or "Show_Organization" => SecretCategory.Company,
+            "INS" or "施設名" or "Facility" or "Facility_Other" or "Organization_Facility" => SecretCategory.Place,
+            "PRD" or "製品名" or "Product" or "Product_Other" => SecretCategory.Product,
+            _ when l.StartsWith("Company", StringComparison.Ordinal) => SecretCategory.Company,
+            _ => null,
+        };
+    }
+
+    /// <summary>「B-PER」「I-PER」「S-PER」などの接頭辞を外す。</summary>
+    public static string StripBio(string label) =>
+        label.Length > 2 && label[1] == '-' && label[0] is 'B' or 'I' or 'E' or 'S' or 'L' or 'U' ? label[2..] : label;
+}

@@ -1,0 +1,10 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/KawarimiShiryo.App/KawarimiShiryo.App.csproj" />
+    <Project Path="src/KawarimiShiryo.Core/KawarimiShiryo.Core.csproj" />
+    <Project Path="src/KawarimiShiryo.Ner.Onnx/KawarimiShiryo.Ner.Onnx.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/KawarimiShiryo.Core.Tests/KawarimiShiryo.Core.Tests.csproj" />
+  </Folder>
+</Solution>

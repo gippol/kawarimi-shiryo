@@ -1,0 +1,73 @@
+# kawarimi-shiryo（変わり身資料）
+
+社内文書（Word / Excel / PowerPoint / テキスト / CSV）の機密情報を、形式を保ったダミーに置き換えて外部AIに渡せるようにする Windows アプリです。
+設計は「機密情報マスキングアプリ 本番設計ドキュメント」に従っています。
+
+## 構成
+
+| フォルダ | 内容 |
+|---|---|
+| `src/KawarimiShiryo.Core` | 抽出・検出・機密の一覧・置換・検証・復元・案件の保存（UI なし、net10.0） |
+| `src/KawarimiShiryo.Ner.Onnx` | BERT 系 NER（ONNX Runtime・CPU）。SentencePiece Unigram のトークナイザーを含む |
+| `src/KawarimiShiryo.App` | WPF（Fluent テーマ）の画面。`Rules/default-rules.toml` が既定のルール |
+| `tests/KawarimiShiryo.Core.Tests` | 単体テストと、`Evaluation/evaluation.toml` を使う評価（漏れ・誤置換の件数） |
+
+## 使い方
+
+```
+dotnet run --project src/KawarimiShiryo.App
+```
+
+1. **案件**: 案件を作り、社名・製品名などを辞書に登録する
+2. **スキャン**: 入力フォルダを読み、機密の候補を集める
+3. **確認**: 一覧を見て採用・除外・ダミーを決める
+4. **書き出しと検証**: 一時フォルダに書き出し、読み直して検証。問題がなければ「確定」で `masked_日時` に移す
+   - 「置換前後を比較」: 書き出した出力を読み直し、入力と同じ位置の文を並べて置き換えた部分を色付きで表示（作成者などの自動匿名化は「一覧以外の変更」と表示）
+5. **復元**: AI の回答に含まれるダミーを元の値に戻す
+
+画面上部の「次にやること」は案内だけを受け持ちます。別の画面にいるときは「○○の画面へ」を出し、正しい画面にいるときは押すべきボタンを枠で強調します（同じ操作のボタンを二重に置きません）。
+
+案件のデータ（辞書・除外リスト・DPAPI で暗号化したマッピング）は `%LOCALAPPDATA%\kawarimi-shiryo\projects\` に保存されます。
+改名前（SecretMasker）の `%LOCALAPPDATA%\SecretMasker\` が残っていれば、初回起動時に新しいフォルダへ移します（対応表の暗号化の鍵は改名前と同じなので、既存の案件もそのまま使えます）。
+ユーザー独自のルールは `%LOCALAPPDATA%\kawarimi-shiryo\user-rules.toml` に書けます（例文テストに通らないルールは読み込まれず、診断画面に表示されます）。
+
+## テスト
+
+```
+dotnet test
+```
+
+## NER（人名・社名などの推定）
+
+辞書やラベルが無い文中の人名・社名・製品名・施設名を推定します。結果は「NER の推定」として機密の一覧に入り、確認画面の「NER の推定のみ」で絞り込めます。地名・イベント名は対象外です。
+
+### BERT（既定）
+
+```
+pwsh tools/download-ner-model.ps1
+```
+
+[tsmatz/xlm-roberta-ner-japanese](https://huggingface.co/tsmatz/xlm-roberta-ner-japanese)（XLM-RoBERTa、MIT ライセンス）の ONNX 版（int8 量子化、約 280MB）を `models/ner-ja-xlmr` に取得し、SHA-256 を確かめます。モデルはリポジトリに含めません。アプリは次の順にモデルを探します。
+
+1. 設定 `NerModelDirectory`
+2. アプリのフォルダの `models/ner-ja-xlmr`
+3. `%LOCALAPPDATA%\kawarimi-shiryo\models\ner-ja-xlmr`
+4. 上の階層の `models/ner-ja-xlmr`（開発時）
+
+推論は CPU だけで行い、外部とは通信しません。スキャン画面のチェックで使う・使わないを切り替えられます。
+
+### GiNZA（別プロセス）
+
+`%LOCALAPPDATA%\kawarimi-shiryo\settings.json` で切り替えます。
+
+```json
+"NerEngine": "process",
+"NerCommand": "python",
+"NerArguments": "C:\\path\\to\\tools\\ginza_ner_server.py --model ja_ginza_electra"
+```
+
+`tools/ginza_ner_server.py` は標準入出力の JSON Lines でやり取りします（取り決めは `ProcessNerEngine.cs`）。同じ取り決めに従えば、GiNZA 以外のエンジンもつなげます。`NerEngine` は `auto`（BERT のモデルがあれば使う）/ `onnx` / `process` / `off`。
+
+## 未実装
+
+- GiNZA の実機での確認（サーバーのスクリプトと取り決めは用意済み。Python 側に GiNZA が未導入のため未確認）

@@ -1,0 +1,33 @@
+﻿<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <UseWPF>true</UseWPF>
+    <ApplicationTitle>kawarimi-shiryo</ApplicationTitle>
+    <AssemblyName>kawarimi-shiryo</AssemblyName>
+    <RootNamespace>KawarimiShiryo.App</RootNamespace>
+    <!-- WPF の Fluent テーマ（ThemeMode）は評価用 API 扱いのため警告を抑止する -->
+    <NoWarn>$(NoWarn);WPF0001</NoWarn>
+    <!-- 単一ファイル exe にはしない（ネイティブ DLL の同梱漏れを防ぐ。設計ドキュメント「配布と運用」） -->
+    <PublishSingleFile>false</PublishSingleFile>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\KawarimiShiryo.Core\KawarimiShiryo.Core.csproj" />
+    <ProjectReference Include="..\KawarimiShiryo.Ner.Onnx\KawarimiShiryo.Ner.Onnx.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="CommunityToolkit.Mvvm" Version="8.4.2" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <None Update="Rules\default-rules.toml">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </None>
+  </ItemGroup>
+
+</Project>
