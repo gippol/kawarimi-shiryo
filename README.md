@@ -1,7 +1,7 @@
 # kawarimi-shiryo（変わり身資料）
 
 社内文書（Word / Excel / PowerPoint / テキスト / CSV）の機密情報を、形式を保ったダミーに置き換えて外部AIに渡せるようにする Windows アプリです。
-設計は「機密情報マスキングアプリ 本番設計ドキュメント」に従っています。
+設計は「kawarimi-shiryo 本番設計ドキュメント」に従っています。
 
 ## 構成
 
@@ -70,4 +70,4 @@ pwsh tools/download-ner-model.ps1
 
 ## 未実装
 
-- GiNZA の実機での確認（サーバーのスクリプトと取り決めは用意済み。Python 側に GiNZA が未導入のため未確認）
+これからやりたいことは [TODO.md](TODO.md) にまとめています。
