@@ -81,7 +81,7 @@ public sealed class ContextRuleDetector(IReadOnlyList<ContextRule> rules, IReadO
         foreach (var rule in rules)
         {
             var label = FindLabel(rule, ctx);
-            if (label is null || !rule.ValueMatches(normalizedValue, label))
+            if (label is null || !Matches(rule, normalizedValue, label))
             {
                 continue;
             }
@@ -91,6 +91,19 @@ public sealed class ContextRuleDetector(IReadOnlyList<ContextRule> rules, IReadO
                 segment.Id, start, length, value, TextNormalizer.ToKey(value), rule.Category,
                 Id, rule.Id, rule.Priority, 0.8, $"「{label}」の値（ルール {rule.Id}）");
             yield break;
+        }
+    }
+
+    /// <summary>時間がかかりすぎたルールは、このテキスト片についてだけ諦める（利用者のルールで止まらないように）。</summary>
+    private static bool Matches(ContextRule rule, string normalizedValue, string label)
+    {
+        try
+        {
+            return rule.ValueMatches(normalizedValue, label);
+        }
+        catch (RegexMatchTimeoutException)
+        {
+            return false;
         }
     }
 
@@ -135,15 +148,25 @@ public sealed class DictionaryDetector : IDetector
 
     public IEnumerable<Candidate> Detect(TextSegment segment)
     {
+        var results = new List<Candidate>();
         foreach (var (term, key, regex) in _terms)
         {
-            foreach (Match m in regex.Matches(segment.Normalized))
+            try
             {
-                yield return new Candidate(
-                    segment.Id, m.Index, m.Length, segment.Text.Substring(m.Index, m.Length), key, term.Category,
-                    Id, "dictionary", 100, 1.0, $"辞書「{term.Value}」");
+                foreach (Match m in regex.Matches(segment.Normalized))
+                {
+                    results.Add(new Candidate(
+                        segment.Id, m.Index, m.Length, segment.Text.Substring(m.Index, m.Length), key, term.Category,
+                        Id, "dictionary", 100, 1.0, $"辞書「{term.Value}」"));
+                }
+            }
+            catch (RegexMatchTimeoutException)
+            {
+                // 辞書の語は正規表現の記号を逃がしてあるので通常は起きない。起きたらこの語だけ諦める
             }
         }
+
+        return results;
     }
 
     /// <summary>空白の有無と法人格の書き方（株式会社・(株)・㈱）を区別しない正規表現にする。</summary>

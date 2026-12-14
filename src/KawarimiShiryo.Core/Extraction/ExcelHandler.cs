@@ -1,7 +1,9 @@
 using System.Text;
+using System.Text.RegularExpressions;
 using DocumentFormat.OpenXml.Packaging;
 using A = DocumentFormat.OpenXml.Drawing;
 using S = DocumentFormat.OpenXml.Spreadsheet;
+using X18 = DocumentFormat.OpenXml.Office2019.Excel.ThreadedComments;
 
 namespace KawarimiShiryo.Core.Extraction;
 
@@ -20,6 +22,9 @@ public sealed class ExcelHandler : DocumentHandler
     public override IReadOnlyCollection<string> Extensions { get; } = [".xlsx", ".xlsm"];
 
     public override bool IsPackage => true;
+
+    public override string? FindUnsafeContent(byte[] content) =>
+        OfficeCommon.FindUnsafeContent(content, (s, editable) => SpreadsheetDocument.Open(s, editable));
 
     protected override byte[]? Walk(byte[] content, bool write, Action<TextUnit> visit) =>
         OfficeCommon.Run(content, write, (s, editable) => SpreadsheetDocument.Open(s, editable), doc =>
@@ -161,6 +166,23 @@ public sealed class ExcelHandler : DocumentHandler
             }
         }
 
+        // 新しい形式（スレッド形式）のコメント。作成者は人物の一覧（persons）側にあり、書き出し時に匿名にする
+        foreach (var threadedPart in wsPart.WorksheetThreadedCommentsParts.ToList())
+        {
+            foreach (var comment in threadedPart.ThreadedComments?.Elements<X18.ThreadedComment>().ToList() ?? [])
+            {
+                if (comment.ThreadedCommentText is { } text)
+                {
+                    visit(new TextUnit
+                    {
+                        Location = $"{sheetName}!{comment.Ref?.Value} コメント（スレッド形式）",
+                        Kind = PartKind.Comment,
+                        Slots = [OfficeCommon.Slot(text)],
+                    });
+                }
+            }
+        }
+
         if (wsPart.DrawingsPart?.WorksheetDrawing is { } drawing)
         {
             foreach (var paragraph in drawing.Descendants<A.Paragraph>().ToList())
@@ -194,7 +216,13 @@ public sealed class ExcelHandler : DocumentHandler
         if (type == S.CellValues.InlineString && cell.InlineString is { } inline)
         {
             var texts = VisibleTexts(inline).ToList();
-            return texts.Count == 0 ? null : texts.Select(OfficeCommon.Slot).ToList();
+            return texts.Count == 0
+                ? null
+                : texts.Select(t => new TextSlot(() => t.Text ?? string.Empty, v =>
+                {
+                    OfficeCommon.SetText(t, v);
+                    RemovePhonetics(inline);
+                })).ToList();
         }
 
         if (type == S.CellValues.String && cell.CellValue is { } value)
@@ -204,6 +232,16 @@ public sealed class ExcelHandler : DocumentHandler
         }
 
         return null;
+    }
+
+    /// <summary>ふりがな（rPh）とその設定（phoneticPr）を消す。置き換えた後の文字と読みが合わなくなり、元の読みも漏れるため。</summary>
+    private static void RemovePhonetics(S.InlineString inline)
+    {
+        foreach (var element in inline.Elements<S.PhoneticRun>().Cast<DocumentFormat.OpenXml.OpenXmlElement>()
+                     .Concat(inline.Elements<S.PhoneticProperties>()).ToList())
+        {
+            element.Remove();
+        }
     }
 
     /// <summary>書き込まれた時点で、このセルだけのインライン文字列に切り替える。</summary>
@@ -229,6 +267,9 @@ public sealed class ExcelHandler : DocumentHandler
             {
                 inline.AppendChild(child.CloneNode(true));
             }
+
+            // ふりがな（rPh）には元の値の読みが入っているので、書き換えるセルには写さない
+            RemovePhonetics(inline);
 
             cell.CellValue?.Remove();
             cell.DataType = S.CellValues.InlineString;
@@ -360,6 +401,33 @@ public sealed class ExcelHandler : DocumentHandler
         }
     }
 
+    /// <summary>
+    /// 数式の中のシートの参照（「Sheet1!」「'Sheet 1'!」）を、変更後のシート名に書き換える関数。
+    /// 「Sheet1」を変えるとき「MySheet1!」や外部ブックの「[1]Sheet1!」まで変えないよう、
+    /// 直前が名前の一部（文字・数字・_ . ' ]）でないときだけ当てる。
+    /// </summary>
+    internal static Func<string, string> SheetReferenceRewriter(IReadOnlyDictionary<string, string> renames)
+    {
+        var patterns = renames
+            .Where(r => r.Key != r.Value)
+            .Select(r => (
+                Regex: new Regex(
+                    $@"(?<![\p{{L}}\p{{N}}_.'\]])(?:'{Regex.Escape(r.Key.Replace("'", "''"))}'|{Regex.Escape(r.Key)})!",
+                    RegexOptions.CultureInvariant, TimeSpan.FromSeconds(1)),
+                Replacement: $"'{r.Value.Replace("'", "''")}'!".Replace("$", "$$")))
+            .ToList();
+
+        return formula =>
+        {
+            foreach (var (regex, replacement) in patterns)
+            {
+                formula = regex.Replace(formula, replacement);
+            }
+
+            return formula;
+        };
+    }
+
     private static void ApplySheetRenamesToFormulas(WorkbookPart wbPart, Dictionary<string, string> renames)
     {
         if (renames.Count == 0)
@@ -367,29 +435,28 @@ public sealed class ExcelHandler : DocumentHandler
             return;
         }
 
-        string Rewrite(string formula)
-        {
-            foreach (var (from, to) in renames)
-            {
-                var quotedTo = $"'{to.Replace("'", "''")}'!";
-                formula = formula.Replace($"'{from.Replace("'", "''")}'!", quotedTo, StringComparison.Ordinal);
-                formula = formula.Replace($"{from}!", quotedTo, StringComparison.Ordinal);
-            }
-
-            return formula;
-        }
+        var rewrite = SheetReferenceRewriter(renames);
 
         foreach (var ws in wbPart.WorksheetParts)
         {
             foreach (var f in ws.Worksheet?.Descendants<S.CellFormula>() ?? [])
             {
-                f.Text = Rewrite(f.Text);
+                f.Text = rewrite(f.Text);
+            }
+
+            // グラフの参照範囲（c:f）にもシート名が入る
+            foreach (var chart in ws.DrawingsPart?.ChartParts ?? [])
+            {
+                foreach (var f in chart.ChartSpace?.Descendants<DocumentFormat.OpenXml.Drawing.Charts.Formula>() ?? [])
+                {
+                    f.Text = rewrite(f.Text);
+                }
             }
         }
 
         foreach (var name in wbPart.Workbook?.DefinedNames?.Elements<S.DefinedName>() ?? [])
         {
-            name.Text = Rewrite(name.Text);
+            name.Text = rewrite(name.Text);
         }
     }
 

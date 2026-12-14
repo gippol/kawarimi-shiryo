@@ -123,6 +123,23 @@ must_match = ["API_KEY=abc123def456", "client_secret: \"s3cr3tValue99\""]
 must_not_match = ["PASSWORD=${DB_PASSWORD}", "TOKEN=<your-token>", "API_KEY=abcdefghij"]
 
 [[rules]]
+id = "private-key-block"
+category = "private-key"
+priority = 90
+# PEM 形式の秘密鍵（BEGIN から END まで）。Word の段落や Excel のセルの中で改行されていても1つの値として拾う
+# （テキストファイルは鍵のブロックをまとめて1つのテキスト片にしている）
+pattern = '-----BEGIN [A-Z0-9 ]*PRIVATE KEY( BLOCK)?-----[\s\S]*?-----END [A-Z0-9 ]*PRIVATE KEY( BLOCK)?-----'
+must_match = [
+    "-----BEGIN RSA PRIVATE KEY-----\nMIIEowIBAAKCAQEA7VJTUt9Us8cKj\nMZR4mXHh\n-----END RSA PRIVATE KEY-----",
+    "鍵: -----BEGIN PRIVATE KEY-----MIIEvQIBADANBgkqhkiG9w0BAQEFAASC-----END PRIVATE KEY-----",
+    "-----BEGIN OPENSSH PRIVATE KEY-----\nb3BlbnNzaC1rZXktdjEAAAAABG5vbmU\n-----END OPENSSH PRIVATE KEY-----",
+]
+must_not_match = [
+    "-----BEGIN PUBLIC KEY-----\nMIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8A\n-----END PUBLIC KEY-----",
+    "-----BEGIN PRIVATE KEY----- の形式で書いてください",
+]
+
+[[rules]]
 id = "base64-block-line"
 category = "secret"
 priority = 55
@@ -146,8 +163,8 @@ must_not_match = ["Password Policy を確認", "パスワードポリシー"]
 id = "jp-labeled-password"
 category = "password"
 # 日本語ラベルの直後の値。「パスワードは定期的に変更」のような文章を拾わないよう、値は英数字と ASCII 記号のみ
-pattern = '''(?<=(?:パスワード|パスフレーズ|暗証番号|接続キー|事前共有キー|セキュリティキー|ネットワークキー|暗号化キー|PSK)(?:表記|文字列)?(?:（[^）\r\n]*）|\([^)\r\n]*\))?[ ]*(?:[:：=]|は)[ ]*[「『"']?)(?![$<{%*])[A-Za-z0-9!#$%&*+\-./=?@^_~]{4,64}'''
-must_match = ["パスワード：Hunter2pass", "初期パスワードは abc12345 です", "PSK（事前共有キー）: Corp#2024wifi"]
+pattern = '''(?<=(?:パスワード|パスフレーズ|暗証番号|接続キー|事前共有キー|セキュリティキー|ネットワークキー|暗号化キー|PSK)(?:表記|文字列)?(?:（[^）\r\n]*）|\([^)\r\n]*\))?[ ]*(?:[:：=]|は)[ ]*[「『"']?)(?![$<{%*])[A-Za-z0-9!#$%&*+\-./=?@^_~()\[\]{}:;<>|\\`,]{4,64}'''
+must_match = ["パスワード：Hunter2pass", "初期パスワードは abc12345 です", "PSK（事前共有キー）: Corp#2024wifi", "パスワード：P@ss(123)word"]
 must_not_match = ["パスワードは定期的に変更してください", "パスワード：別紙参照"]
 
 [[rules]]
@@ -393,6 +410,15 @@ labels = ["パスワード", "Password", "暗証番号", "パスフレーズ", "
 value_pattern = '(?![$<{%*])[\x21-\x7E]{4,64}'
 must_match = [{ label = "パスワード", value = "Hunter2pass" }, { label = "Wi-Fi パスワード", value = "Corp#2024wifi" }]
 must_not_match = [{ label = "パスワード", value = "別紙参照" }, { label = "備考", value = "Hunter2pass" }]
+
+[[context_rules]]
+id = "ctx-mynumber"
+category = "mynumber"
+# 表の「マイナンバー」「個人番号」の列・行の値（12 桁）
+labels = ["マイナンバー", "個人番号"]
+value_pattern = '\d{4}[- ]?\d{4}[- ]?\d{4}'
+must_match = [{ label = "マイナンバー", value = "1234 5678 9018" }, { label = "個人番号", value = "123456789018" }]
+must_not_match = [{ label = "マイナンバー", value = "提出済み" }, { label = "社員番号", value = "123456789018" }]
 
 [[context_rules]]
 id = "ctx-postal"

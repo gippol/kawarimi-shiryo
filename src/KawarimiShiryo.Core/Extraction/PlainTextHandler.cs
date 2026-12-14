@@ -1,10 +1,17 @@
 using System.Text;
+using System.Text.RegularExpressions;
 
 namespace KawarimiShiryo.Core.Extraction;
 
-/// <summary>テキストファイル。1行を1つのテキスト片にする。文字コード（UTF-8 / BOM 付き / CP932）は保つ。</summary>
-public class PlainTextHandler : DocumentHandler
+/// <summary>
+/// テキストファイル。1行を1つのテキスト片にする。文字コード（UTF-8 / BOM 付き / CP932）は保つ。
+/// PEM 形式の秘密鍵（BEGIN … END）だけは、ブロック全体を1つのテキスト片にする（行ごとだと最後の短い行などが残るため）。
+/// </summary>
+public partial class PlainTextHandler : DocumentHandler
 {
+    /// <summary>1つの鍵のブロックとして扱う最大の行数。</summary>
+    private const int MaxPemLines = 200;
+
     public override string FormatName => "テキスト";
 
     public override IReadOnlyCollection<string> Extensions { get; } =
@@ -26,6 +33,19 @@ public class PlainTextHandler : DocumentHandler
     {
         for (var i = 0; i < lines.Count; i++)
         {
+            if (PemBegin().IsMatch(lines[i].Text) && FindPemEnd(lines, i) is { } end)
+            {
+                var block = lines.GetRange(i, end - i + 1);
+                visit(new TextUnit
+                {
+                    Location = $"{i + 1}〜{end + 1}行目",
+                    Kind = PartKind.Body,
+                    Slots = block.Select(l => new TextSlot(() => l.Text, v => l.Text = v)).ToList(),
+                });
+                i = end;
+                continue;
+            }
+
             var line = lines[i];
             visit(new TextUnit
             {
@@ -35,6 +55,25 @@ public class PlainTextHandler : DocumentHandler
             });
         }
     }
+
+    private static int? FindPemEnd(List<Line> lines, int begin)
+    {
+        for (var j = begin; j < lines.Count && j < begin + MaxPemLines; j++)
+        {
+            if (PemEnd().IsMatch(lines[j].Text))
+            {
+                return j;
+            }
+        }
+
+        return null;
+    }
+
+    [GeneratedRegex(@"-----BEGIN [A-Z0-9 ]*PRIVATE KEY( BLOCK)?-----")]
+    private static partial Regex PemBegin();
+
+    [GeneratedRegex(@"-----END [A-Z0-9 ]*PRIVATE KEY( BLOCK)?-----")]
+    private static partial Regex PemEnd();
 
     protected static List<Line> SplitLines(string text)
     {
@@ -86,6 +125,7 @@ public sealed class DelimitedTextHandler : PlainTextHandler
         var delimiter = lines[0].Text.Contains('\t') && !lines[0].Text.Contains(',') ? '\t' : ',';
         var rows = lines.Select(l => SplitFields(l.Text, delimiter)).ToList();
         var header = rows[0].Select(f => Unquote(f.Text)).ToList();
+        var delimiterText = delimiter.ToString();
 
         for (var r = 0; r < rows.Count; r++)
         {
@@ -94,6 +134,7 @@ public sealed class DelimitedTextHandler : PlainTextHandler
             for (var c = 0; c < fields.Count; c++)
             {
                 var field = fields[c];
+                var wasQuoted = IsQuoted(field.Text);
                 var rowsForContext = new List<IReadOnlyList<string>> { header, fields.Select(f => Unquote(f.Text)).ToList() };
                 var context = OfficeCommon.TableContext(rowsForContext, r == 0 ? 0 : 1, c, heading: null);
                 visit(new TextUnit
@@ -107,7 +148,8 @@ public sealed class DelimitedTextHandler : PlainTextHandler
                             () => field.Text,
                             v =>
                             {
-                                field.Text = v;
+                                // 置き換えた値に区切り文字・引用符・改行が入るなら、引用符で囲んで CSV を壊さない
+                                field.Text = !wasQuoted && NeedsQuotes(v, delimiterText) ? Quote(v) : v;
                                 line.Text = string.Join(delimiter, fields.Select(f => f.Text));
                             }),
                     ],
@@ -141,6 +183,17 @@ public sealed class DelimitedTextHandler : PlainTextHandler
         fields.Add(new Field { Text = sb.ToString() });
         return fields;
     }
+
+    private static bool IsQuoted(string field)
+    {
+        var t = field.Trim();
+        return t.Length >= 2 && t[0] == '"' && t[^1] == '"';
+    }
+
+    private static bool NeedsQuotes(string value, string delimiter) =>
+        value.Contains(delimiter, StringComparison.Ordinal) || value.Contains('"') || value.Contains('\n') || value.Contains('\r');
+
+    private static string Quote(string value) => "\"" + value.Replace("\"", "\"\"") + "\"";
 
     private static string Unquote(string field)
     {

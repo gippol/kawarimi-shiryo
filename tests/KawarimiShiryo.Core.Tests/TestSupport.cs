@@ -20,6 +20,8 @@ internal static class TestSupport
 
     public static RuleSet DefaultRules => _defaultRules ??= RuleSetLoader.LoadFiles(DefaultRulesPath);
 
+    public static string StagingRoot => Path.Combine(Path.GetTempPath(), "secretmasker-tests", "staging");
+
     public static TextSegment Segment(string text, string id = "f#0", PartKind kind = PartKind.Body, SegmentContext? context = null) =>
         new(id, "f.txt", "1行目", kind, context ?? SegmentContext.Empty, text, Text.TextNormalizer.Normalize(text));
 
@@ -35,7 +37,8 @@ internal static class TestSupport
     public static Exporter CreateExporter(IEnumerable<DictionaryTerm>? dictionary = null)
     {
         var builder = new CatalogBuilder { Rules = DefaultRules, Dictionary = dictionary?.ToList() ?? [] };
-        return new Exporter(new Verifier(new FileScanner(), builder.CreateDetectors(), DefaultRules));
+        // 検証前の一時フォルダは、利用者のプロファイル（本物のデータフォルダ）ではなくテスト用の場所に作る
+        return new Exporter(new Verifier(new FileScanner(), builder.CreateDetectors(), DefaultRules), StagingRoot);
     }
 
     public static void CreateDocx(string path, Action<W.Body> build)

@@ -13,6 +13,9 @@ public sealed partial class WordHandler : DocumentHandler
 
     public override bool IsPackage => true;
 
+    public override string? FindUnsafeContent(byte[] content) =>
+        OfficeCommon.FindUnsafeContent(content, (s, editable) => WordprocessingDocument.Open(s, editable));
+
     protected override byte[]? Walk(byte[] content, bool write, Action<TextUnit> visit) =>
         OfficeCommon.Run(content, write, (s, editable) => WordprocessingDocument.Open(s, editable), doc =>
         {
@@ -79,7 +82,10 @@ public sealed partial class WordHandler : DocumentHandler
         {
             // 入れ子（テキストボックス内）の段落は、その段落自身として1回だけ扱う
             var texts = paragraph.Descendants<W.Text>().Where(t => ClosestParagraph(t) == paragraph).ToList();
-            var fieldCodes = paragraph.Descendants<W.FieldCode>().Where(t => ClosestParagraph(t) == paragraph).ToList();
+            // 変更履歴で削除された文字（w:delText・w:delInstrText）も文書の中に残っている
+            var deleted = paragraph.Descendants<W.DeletedText>().Where(t => ClosestParagraph(t) == paragraph).ToList();
+            var fieldCodes = paragraph.Descendants<OpenXmlLeafTextElement>()
+                .Where(t => t is W.FieldCode or W.DeletedFieldCode && ClosestParagraph(t) == paragraph).ToList();
             var cell = paragraph.Ancestors<W.TableCell>().FirstOrDefault();
             paragraphNo++;
 
@@ -118,6 +124,17 @@ public sealed partial class WordHandler : DocumentHandler
                 {
                     heading = OfficeCommon.Clean(string.Concat(texts.Select(t => t.Text)));
                 }
+            }
+
+            if (deleted.Count > 0)
+            {
+                visit(new TextUnit
+                {
+                    Location = $"{location} 変更履歴（削除された文字）",
+                    Kind = unitKind,
+                    Context = context,
+                    Slots = deleted.Select(OfficeCommon.Slot).ToList(),
+                });
             }
 
             // HYPERLINK "…" などのフィールドコードにも URL やパスが入る

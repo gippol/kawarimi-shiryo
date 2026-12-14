@@ -65,7 +65,17 @@ public sealed class MappingStore(IDataProtector protector)
         }
 
         var plain = protector.Unprotect(bytes[Magic.Length..]);
-        var table = JsonSerializer.Deserialize<MappingTable>(plain, Json) ?? new MappingTable();
+        MappingTable table;
+        try
+        {
+            table = JsonSerializer.Deserialize<MappingTable>(plain, Json) ?? new MappingTable();
+        }
+        finally
+        {
+            // 復号した元の値をメモリに残さない
+            CryptographicOperations.ZeroMemory(plain);
+        }
+
         table.Entries = new Dictionary<string, MappingEntry>(table.Entries, StringComparer.Ordinal);
         table.Counters = new Dictionary<string, int>(table.Counters, StringComparer.OrdinalIgnoreCase);
         return table;

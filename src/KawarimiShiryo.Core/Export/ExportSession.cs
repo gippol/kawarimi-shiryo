@@ -78,10 +78,37 @@ public sealed class ExportSession
             throw new InvalidOperationException("検証で見つかったものをすべて確認するまで、出力を確定できません。");
         }
 
-        Directory.Move(TempDirectory, FinalDirectory);
+        if (SameVolume(TempDirectory, FinalDirectory))
+        {
+            Directory.Move(TempDirectory, FinalDirectory);
+        }
+        else
+        {
+            // 一時フォルダ（プロファイル配下）と出力先が別のドライブなら、コピーしてから消す
+            CopyDirectory(TempDirectory, FinalDirectory);
+            Directory.Delete(TempDirectory, recursive: true);
+        }
+
         File.SetAttributes(FinalDirectory, File.GetAttributes(FinalDirectory) & ~FileAttributes.Hidden);
         IsCommitted = true;
         return FinalDirectory;
+    }
+
+    private static bool SameVolume(string a, string b) =>
+        string.Equals(Path.GetPathRoot(Path.GetFullPath(a)), Path.GetPathRoot(Path.GetFullPath(b)), StringComparison.OrdinalIgnoreCase);
+
+    private static void CopyDirectory(string source, string destination)
+    {
+        var staging = destination + ".partial-" + Guid.NewGuid().ToString("N");
+        foreach (var file in Directory.EnumerateFiles(source, "*", SearchOption.AllDirectories))
+        {
+            var target = Path.Combine(staging, Path.GetRelativePath(source, file));
+            Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+            File.Copy(file, target);
+        }
+
+        Directory.CreateDirectory(staging);
+        Directory.Move(staging, destination);
     }
 
     public void Discard()

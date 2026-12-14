@@ -177,6 +177,9 @@ public sealed class ProjectStore(string rootDirectory, MappingStore mappingStore
         return sb.ToString();
     }
 
+    /// <summary>TOML の基本文字列（"…"）。改行・制御文字もエスケープする。</summary>
+    public static string TomlQuote(string value) => Quote(value);
+
     private static string Quote(string value)
     {
         var sb = new StringBuilder("\"");
@@ -200,9 +203,10 @@ public sealed class ProjectStore(string rootDirectory, MappingStore mappingStore
     private static string ValidateName(string name)
     {
         var trimmed = name.Trim();
-        if (trimmed.Length == 0 || trimmed.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0 || trimmed is "." or "..")
+        if (trimmed.Length == 0 || trimmed.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0 || trimmed is "." or ".." ||
+            trimmed.EndsWith('.') || DummyGenerator.SafePathSegment(trimmed) != trimmed)
         {
-            throw new ArgumentException("案件名に使えない文字が含まれています。");
+            throw new ArgumentException("案件名に使えない文字が含まれています（末尾の点や、CON・NUL などの予約名も使えません）。");
         }
 
         return trimmed;

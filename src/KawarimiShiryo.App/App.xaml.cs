@@ -14,8 +14,14 @@ public partial class App : Application
         DispatcherUnhandledException += OnUnhandledException;
 
         var services = AppServices.Create();
-        Exit += (_, _) => services.Ner.Dispose();
-        var window = new MainWindow { DataContext = new MainViewModel(services) };
+        var viewModel = new MainViewModel(services);
+        Exit += (_, _) =>
+        {
+            // 確定していない書き出し（検証前の出力）を残さない
+            viewModel.DiscardUncommitted();
+            services.Ner.Dispose();
+        };
+        var window = new MainWindow { DataContext = viewModel };
         window.Show();
     }
 

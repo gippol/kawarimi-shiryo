@@ -46,6 +46,9 @@ public abstract class DocumentHandler
     /// <summary>Office ファイル（ZIP パッケージ）か。検証で生の XML も調べる対象になる。</summary>
     public virtual bool IsPackage => false;
 
+    /// <summary>書き出してはいけない中身（マクロ・埋め込みファイルなど）の説明。無ければ null。</summary>
+    public virtual string? FindUnsafeContent(byte[] content) => null;
+
     public bool CanHandle(string path) =>
         Extensions.Contains(Path.GetExtension(path), StringComparer.OrdinalIgnoreCase);
 

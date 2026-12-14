@@ -86,7 +86,7 @@ public sealed partial class MainViewModel
             try
             {
                 var builder = CreateBuilder(project);
-                var exporter = new Exporter(new Verifier(_services.Scanner, builder.CreateDetectors(), _services.Rules));
+                var exporter = new Exporter(new Verifier(_services.Scanner, builder.CreateDetectors(), _services.Rules), _services.StagingDirectory);
                 var progress = new Progress<ExportProgress>(p =>
                 {
                     ProgressValue = p.Total == 0 ? 0 : 100.0 * p.Done / p.Total;
@@ -175,10 +175,11 @@ public sealed partial class MainViewModel
         var project = RequireProject();
         try
         {
-            FinalFolder = _session.Commit();
+            // 対応表を先に保存する（保存に失敗したら確定しない。確定した出力を元に戻せなくなるため）
             _catalog.RecordAcceptedToMapping();
             project.Mapping = _catalog.Mapping;
             _services.Projects.SaveMapping(project);
+            FinalFolder = _session.Commit();
             WriteReports(project);
             OnPropertyChanged(nameof(MappingSummary));
             ExportSummary = $"出力を確定しました: {FinalFolder}";
@@ -208,6 +209,15 @@ public sealed partial class MainViewModel
     {
         DiscardSession();
         ExportSummary = "書き出しを破棄しました。";
+    }
+
+    /// <summary>アプリの終了時に、確定していない書き出しを消す。</summary>
+    public void DiscardUncommitted()
+    {
+        if (_session is { IsCommitted: false })
+        {
+            _session.Discard();
+        }
     }
 
     private void DiscardSession()

@@ -1,4 +1,5 @@
 using System.IO;
+using System.Text.RegularExpressions;
 using KawarimiShiryo.Core;
 using KawarimiShiryo.Core.Detection.Ner;
 using KawarimiShiryo.Core.Diagnostics;
@@ -10,7 +11,7 @@ namespace KawarimiShiryo.App;
 /// NER エンジンの読み込み。起動を遅らせないよう裏で読み込み、スキャンのときに待つ。
 /// 設定の NerEngine で切り替える: auto（BERT のモデルがあれば使う）/ onnx / process（GiNZA など）/ off。
 /// </summary>
-public sealed class NerService : IDisposable
+public sealed partial class NerService : IDisposable
 {
     public const string ModelFolderName = "ner-ja-xlmr";
 
@@ -44,6 +45,7 @@ public sealed class NerService : IDisposable
                     return null;
                 }
 
+                // NerEngine = process は利用者が settings.json に書いたコマンドそのもの（探索はしない）
                 var engine = ProcessNerEngine.Start(settings.NerCommand, settings.NerArguments ?? string.Empty, dataDirectory);
                 Status = $"{engine.Name} を使います";
                 return engine;
@@ -87,15 +89,21 @@ public sealed class NerService : IDisposable
             return null;
         }
 
-        var script = FindUpward(appDirectory, Path.Combine("tools", GinzaScriptName));
+        var script = SearchRoots(appDirectory).Select(root => Path.Combine(root, "tools", GinzaScriptName)).FirstOrDefault(File.Exists);
         if (script is null)
         {
-            Status = $"tools\\{GinzaScriptName} が見つかりません";
+            Status = $"アプリのフォルダに tools\\{GinzaScriptName} が見つかりません";
             return null;
         }
 
         var model = string.IsNullOrWhiteSpace(settings.GinzaModel) ? DefaultGinzaModel : settings.GinzaModel.Trim();
-        var engine = ProcessNerEngine.Start(python, $"\"{script}\" --model {model}", dataDirectory);
+        if (!ModelNamePattern().IsMatch(model))
+        {
+            Status = $"設定の GinzaModel「{model}」は使えません（英数字と _ . - だけ）";
+            return null;
+        }
+
+        var engine = ProcessNerEngine.Start(python, [script, "--model", model], dataDirectory);
         Status = $"{engine.Name} を使います（{python}）";
         return engine;
     }
@@ -104,30 +112,33 @@ public sealed class NerService : IDisposable
     public const string GinzaScriptName = "ginza_ner_server.py";
     public const string DefaultGinzaModel = "ja_ginza_electra";
 
-    /// <summary>データフォルダ → アプリのフォルダとその上の階層（開発時のリポジトリ）の順に .venv-ginza を探す。</summary>
+    [GeneratedRegex(@"^[A-Za-z0-9_.-]+$")]
+    private static partial Regex ModelNamePattern();
+
+    /// <summary>データフォルダ → アプリのフォルダ（開発用のビルドではその上の階層も）の順に .venv-ginza を探す。</summary>
     public static string? FindGinzaPython(string appDirectory, string dataDirectory)
     {
         var relative = Path.Combine(GinzaVenvFolderName, "Scripts", "python.exe");
-        var inData = Path.Combine(dataDirectory, relative);
-        return File.Exists(inData) ? inData : FindUpward(appDirectory, relative);
+        return new[] { dataDirectory }.Concat(SearchRoots(appDirectory)).Select(root => Path.Combine(root, relative)).FirstOrDefault(File.Exists);
     }
 
-    /// <summary>start とその上の階層で、相対パス relative のファイルを探す。</summary>
-    private static string? FindUpward(string start, string relative)
+    /// <summary>
+    /// 実行するファイル・読み込むモデルを探すフォルダ。配布用のビルド（Release）はアプリのフォルダだけ。
+    /// 上の階層まで探すと、そこに書き込める人が置いたプログラムを実行してしまうため（CWE-427）。
+    /// 開発用のビルド（Debug）だけ、リポジトリ直下（bin\Debug の上）まで探す。
+    /// </summary>
+    public static IEnumerable<string> SearchRoots(string appDirectory)
     {
-        for (var dir = new DirectoryInfo(start); dir is not null; dir = dir.Parent)
+        yield return appDirectory;
+#if DEBUG
+        for (var dir = new DirectoryInfo(appDirectory).Parent; dir is not null; dir = dir.Parent)
         {
-            var path = Path.Combine(dir.FullName, relative);
-            if (File.Exists(path))
-            {
-                return path;
-            }
+            yield return dir.FullName;
         }
-
-        return null;
+#endif
     }
 
-    /// <summary>設定 → アプリのフォルダ → データフォルダ → 開発時のリポジトリ（上の階層の models）の順に探す。</summary>
+    /// <summary>設定 → アプリのフォルダ → データフォルダ（→ 開発用のビルドでは上の階層）の順に探す。</summary>
     public static string? FindModelDirectory(string? configured, string appDirectory, string dataDirectory)
     {
         var candidates = new List<string>();
@@ -138,11 +149,7 @@ public sealed class NerService : IDisposable
 
         candidates.Add(Path.Combine(appDirectory, "models", ModelFolderName));
         candidates.Add(Path.Combine(dataDirectory, "models", ModelFolderName));
-        for (var dir = new DirectoryInfo(appDirectory); dir is not null; dir = dir.Parent)
-        {
-            candidates.Add(Path.Combine(dir.FullName, "models", ModelFolderName));
-        }
-
+        candidates.AddRange(SearchRoots(appDirectory).Skip(1).Select(root => Path.Combine(root, "models", ModelFolderName)));
         return candidates.FirstOrDefault(OnnxNerEngine.Exists);
     }
 
@@ -164,11 +171,15 @@ public sealed class NerService : IDisposable
             : new DiagnosticItem(Name, CheckStatus.Warning, Status + "。人名・社名は辞書・正規表現・文脈ルールで検出します");
     }
 
-    public void Dispose()
-    {
-        if (_loading.IsCompletedSuccessfully && _loading.Result is IDisposable d)
-        {
-            d.Dispose();
-        }
-    }
+    /// <summary>読み込みの途中で終了しても、読み込みが終わり次第エンジン（外部プロセス）を止める。</summary>
+    public void Dispose() =>
+        _loading.ContinueWith(
+            t =>
+            {
+                if (t.IsCompletedSuccessfully && t.Result is IDisposable d)
+                {
+                    d.Dispose();
+                }
+            },
+            TaskScheduler.Default).Wait(TimeSpan.FromSeconds(5));
 }

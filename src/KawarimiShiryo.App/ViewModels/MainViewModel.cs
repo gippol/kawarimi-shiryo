@@ -84,7 +84,9 @@ public sealed partial class MainViewModel : ObservableObject
     {
         if (!string.IsNullOrWhiteSpace(path) && Directory.Exists(path))
         {
-            Process.Start(new ProcessStartInfo("explorer.exe", $"\"{path}\"") { UseShellExecute = true });
+            var info = new ProcessStartInfo("explorer.exe") { UseShellExecute = false };
+            info.ArgumentList.Add(path);
+            Process.Start(info);
         }
     }
 

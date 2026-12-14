@@ -19,17 +19,26 @@ public sealed class ProcessNerEngine : INerEngine, IDisposable
 {
     private static readonly JsonSerializerOptions Json = new() { PropertyNameCaseInsensitive = true };
 
+    /// <summary>起動（モデルの読み込み）を待つ時間。</summary>
+    public static readonly TimeSpan DefaultStartupTimeout = TimeSpan.FromMinutes(3);
+
+    /// <summary>1件の解析を待つ時間。</summary>
+    public static readonly TimeSpan DefaultRequestTimeout = TimeSpan.FromMinutes(1);
+
     private readonly TextWriter _input;
     private readonly TextReader _output;
     private readonly IDisposable? _owner;
+    private readonly TimeSpan _requestTimeout;
     private readonly Lock _gate = new();
+    private bool _broken;
 
-    public ProcessNerEngine(TextWriter input, TextReader output, IDisposable? owner = null)
+    public ProcessNerEngine(TextWriter input, TextReader output, IDisposable? owner = null, TimeSpan? startupTimeout = null, TimeSpan? requestTimeout = null)
     {
         _input = input;
         _output = output;
         _owner = owner;
-        var hello = JsonSerializer.Deserialize<Hello>(ReadLine(), Json)
+        _requestTimeout = requestTimeout ?? DefaultRequestTimeout;
+        var hello = JsonSerializer.Deserialize<Hello>(ReadLine(startupTimeout ?? DefaultStartupTimeout), Json)
                     ?? throw new InvalidDataException("NER サーバーの最初の応答が読めません。");
         Name = string.IsNullOrWhiteSpace(hello.Name) ? "外部 NER" : hello.Name;
         Labels = hello.Labels ?? [];
@@ -39,10 +48,26 @@ public sealed class ProcessNerEngine : INerEngine, IDisposable
 
     public IReadOnlyList<string> Labels { get; }
 
-    /// <summary>コマンドを起動してつなぐ（例: python tools/ginza_ner_server.py）。</summary>
-    public static ProcessNerEngine Start(string fileName, string arguments, string? workingDirectory = null)
+    /// <summary>コマンドを起動してつなぐ（例: python tools/ginza_ner_server.py）。引数は利用者が設定に書いた1つの文字列。</summary>
+    public static ProcessNerEngine Start(string fileName, string arguments, string? workingDirectory = null) =>
+        Start(new ProcessStartInfo(fileName, arguments), workingDirectory);
+
+    /// <summary>引数を1つずつ渡して起動する（空白や記号を含む値でも、別の引数として解釈されない）。</summary>
+    public static ProcessNerEngine Start(string fileName, IEnumerable<string> arguments, string? workingDirectory = null)
     {
-        var info = new ProcessStartInfo(fileName, arguments)
+        var info = new ProcessStartInfo(fileName);
+        foreach (var argument in arguments)
+        {
+            info.ArgumentList.Add(argument);
+        }
+
+        return Start(info, workingDirectory);
+    }
+
+    private static ProcessNerEngine Start(ProcessStartInfo template, string? workingDirectory)
+    {
+        var fileName = template.FileName;
+        var info = new ProcessStartInfo(fileName, template.ArgumentList.Count > 0 ? string.Empty : template.Arguments)
         {
             RedirectStandardInput = true,
             RedirectStandardOutput = true,
@@ -53,17 +78,23 @@ public sealed class ProcessNerEngine : INerEngine, IDisposable
             StandardOutputEncoding = Encoding.UTF8,
             WorkingDirectory = workingDirectory ?? Environment.CurrentDirectory,
         };
+        foreach (var argument in template.ArgumentList)
+        {
+            info.ArgumentList.Add(argument);
+        }
+
         info.Environment["PYTHONIOENCODING"] = "utf-8";
         info.Environment["PYTHONUTF8"] = "1";
 
         var process = Process.Start(info) ?? throw new InvalidOperationException($"NER サーバーを起動できませんでした: {fileName}");
+        var owner = new ProcessOwner(process);
         try
         {
-            return new ProcessNerEngine(process.StandardInput, process.StandardOutput, new ProcessOwner(process));
+            return new ProcessNerEngine(process.StandardInput, process.StandardOutput, owner);
         }
         catch
         {
-            new ProcessOwner(process).Dispose();
+            owner.Dispose();
             throw;
         }
     }
@@ -73,9 +104,14 @@ public sealed class ProcessNerEngine : INerEngine, IDisposable
         string line;
         lock (_gate)
         {
+            if (_broken)
+            {
+                throw new InvalidOperationException("NER サーバーは応答しなくなったため止めました。");
+            }
+
             _input.WriteLine(JsonSerializer.Serialize(new { text }));
             _input.Flush();
-            line = ReadLine();
+            line = ReadLine(_requestTimeout);
         }
 
         var response = JsonSerializer.Deserialize<Response>(line, Json)
@@ -118,8 +154,19 @@ public sealed class ProcessNerEngine : INerEngine, IDisposable
         return [.. list];
     }
 
-    private string ReadLine() =>
-        _output.ReadLine() ?? throw new InvalidOperationException("NER サーバーが終了しました。");
+    /// <summary>1行を待つ。時間内に来なければプロセスを止め、以後は失敗として扱う（応答の順番がずれるため）。</summary>
+    private string ReadLine(TimeSpan timeout)
+    {
+        var task = Task.Run(_output.ReadLine);
+        if (!task.Wait(timeout))
+        {
+            _broken = true;
+            _owner?.Dispose();
+            throw new TimeoutException($"NER サーバーが {timeout.TotalSeconds:0} 秒以内に応答しませんでした。");
+        }
+
+        return task.Result ?? throw new InvalidOperationException("NER サーバーが終了しました。");
+    }
 
     public void Dispose()
     {
@@ -142,8 +189,15 @@ public sealed class ProcessNerEngine : INerEngine, IDisposable
 
     private sealed class ProcessOwner(Process process) : IDisposable
     {
+        private int _disposed;
+
         public void Dispose()
         {
+            if (Interlocked.Exchange(ref _disposed, 1) == 1)
+            {
+                return;
+            }
+
             try
             {
                 if (!process.WaitForExit(2000))

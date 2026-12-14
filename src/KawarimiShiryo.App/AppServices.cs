@@ -76,10 +76,7 @@ public sealed class AppServices
         var (data, migrationNote) = PrepareDataDirectory();
         Directory.CreateDirectory(data);
         var protector = new DpapiProtector();
-        var settingsPath = Path.Combine(data, "settings.json");
-        var settings = File.Exists(settingsPath)
-            ? JsonSerializer.Deserialize<AppSettings>(File.ReadAllText(settingsPath)) ?? new AppSettings()
-            : new AppSettings();
+        var settings = LoadSettings(Path.Combine(data, "settings.json"));
 
         var services = new AppServices
         {
@@ -120,8 +117,35 @@ public sealed class AppServices
         }
     }
 
+    /// <summary>壊れた settings.json で起動できなくならないよう、読めなければ退避して既定の設定で始める。</summary>
+    private static AppSettings LoadSettings(string path)
+    {
+        if (!File.Exists(path))
+        {
+            return new AppSettings();
+        }
+
+        try
+        {
+            return JsonSerializer.Deserialize<AppSettings>(File.ReadAllText(path)) ?? new AppSettings();
+        }
+        catch (JsonException)
+        {
+            File.Move(path, $"{path}.broken-{DateTime.Now:yyyyMMdd-HHmmss}", overwrite: true);
+            return new AppSettings();
+        }
+    }
+
+    /// <summary>検証前の書き出しを置く一時フォルダ（利用者のプロファイル配下。出力先が OneDrive などでも同期されない）。</summary>
+    public string StagingDirectory => Path.Combine(DataDirectory, "staging");
+
     public void ReloadRules() => Rules = RuleSetLoader.LoadFiles(DefaultRulesPath, UserRulesPath);
 
-    public void SaveSettings() =>
-        File.WriteAllText(SettingsPath, JsonSerializer.Serialize(Settings, new JsonSerializerOptions { WriteIndented = true }));
+    /// <summary>書きかけで止まっても壊れないよう、一時ファイルに書いてから置き換える。</summary>
+    public void SaveSettings()
+    {
+        var temp = SettingsPath + ".tmp";
+        File.WriteAllText(temp, JsonSerializer.Serialize(Settings, new JsonSerializerOptions { WriteIndented = true }));
+        File.Move(temp, SettingsPath, overwrite: true);
+    }
 }

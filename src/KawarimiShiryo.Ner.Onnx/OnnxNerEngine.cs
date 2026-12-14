@@ -46,19 +46,31 @@ public sealed class OnnxNerEngine : INerEngine, IDisposable
 
     public static OnnxNerEngine Load(string modelDirectory)
     {
-        var config = JsonDocument.Parse(File.ReadAllText(Path.Combine(modelDirectory, "config.json"))).RootElement;
+        using var document = JsonDocument.Parse(File.ReadAllText(Path.Combine(modelDirectory, "config.json")));
+        var config = document.RootElement;
         var id2label = config.GetProperty("id2label");
         var labels = new string[id2label.EnumerateObject().Count()];
         foreach (var p in id2label.EnumerateObject())
         {
-            labels[int.Parse(p.Name)] = p.Value.GetString()!;
+            // 壊れた（差し替えられた）config.json で範囲外の番号や抜けがあれば、読み込まない
+            if (!int.TryParse(p.Name, out var index) || index < 0 || index >= labels.Length || p.Value.GetString() is not { Length: > 0 } label)
+            {
+                throw new InvalidDataException($"config.json の id2label が正しくありません（{p.Name}）。");
+            }
+
+            labels[index] = label;
+        }
+
+        if (labels.Any(l => l is null))
+        {
+            throw new InvalidDataException("config.json の id2label に抜けている番号があります。");
         }
 
         var baseName = config.TryGetProperty("_name_or_path", out var n) ? n.GetString() : null;
         var name = $"BERT 系 NER（{(string.IsNullOrEmpty(baseName) ? Path.GetFileName(modelDirectory) : baseName.Split('/').Last())}）";
 
         var tokenizer = UnigramTokenizer.Load(Path.Combine(modelDirectory, "tokenizer.json"));
-        var options = new SessionOptions
+        using var options = new SessionOptions
         {
             GraphOptimizationLevel = GraphOptimizationLevel.ORT_ENABLE_ALL,
             IntraOpNumThreads = Math.Max(1, Environment.ProcessorCount / 2),

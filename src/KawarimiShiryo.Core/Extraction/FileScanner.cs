@@ -14,6 +14,8 @@ public enum SkipReason
     ChangedAfterScan,
     WriteFailed,
     ExcludedByUser,
+    UnsafeContent,
+    TooLarge,
 }
 
 public static class SkipReasonNames
@@ -28,6 +30,8 @@ public static class SkipReasonNames
         SkipReason.ChangedAfterScan => "スキャン後に変更された",
         SkipReason.WriteFailed => "書き出しに失敗",
         SkipReason.ExcludedByUser => "利用者が出力から外した",
+        SkipReason.UnsafeContent => "マクロ・埋め込みファイルを含む",
+        SkipReason.TooLarge => "大きすぎる",
         _ => reason.ToString(),
     };
 }
@@ -74,6 +78,12 @@ public sealed record ScanProgress(int Done, int Total, string CurrentFile);
 public sealed class FileScanner
 {
     private static readonly string[] IgnoredDirectories = [".git", ".svn", ".hg"];
+
+    /// <summary>読み込む1ファイルの上限（メモリに丸ごと読むため）。</summary>
+    public const long MaxFileBytes = 256L * 1024 * 1024;
+
+    /// <summary>Office ファイル（ZIP）を展開したときの合計の上限（ZIP 爆弾を避ける）。</summary>
+    public const long MaxUncompressedBytes = 1024L * 1024 * 1024;
 
     public FileScanner(IEnumerable<DocumentHandler>? handlers = null)
     {
@@ -142,6 +152,11 @@ public sealed class FileScanner
         byte[] bytes;
         try
         {
+            if (new FileInfo(full).Length > MaxFileBytes)
+            {
+                return (null, new SkippedFile(rel, SkipReason.TooLarge, $"{MaxFileBytes / 1024 / 1024} MB を超えるファイルは扱いません"));
+            }
+
             bytes = ReadAllBytesShared(full);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
@@ -156,6 +171,16 @@ public sealed class FileScanner
 
         try
         {
+            if (handler.IsPackage && UncompressedSize(bytes) > MaxUncompressedBytes)
+            {
+                return (null, new SkippedFile(rel, SkipReason.TooLarge, $"展開すると {MaxUncompressedBytes / 1024 / 1024} MB を超えます"));
+            }
+
+            if (handler.FindUnsafeContent(bytes) is { } unsafeContent)
+            {
+                return (null, new SkippedFile(rel, SkipReason.UnsafeContent, unsafeContent + "。中身を確かめられないため出力しません"));
+            }
+
             return (new ScannedFile
             {
                 RelativePath = rel,
@@ -226,6 +251,13 @@ public sealed class FileScanner
         using var ms = new MemoryStream();
         fs.CopyTo(ms);
         return ms.ToArray();
+    }
+
+    /// <summary>ZIP の各エントリの展開後の大きさの合計（中央ディレクトリの値）。</summary>
+    public static long UncompressedSize(byte[] zip)
+    {
+        using var archive = new System.IO.Compression.ZipArchive(new MemoryStream(zip, writable: false), System.IO.Compression.ZipArchiveMode.Read);
+        return archive.Entries.Sum(e => e.Length);
     }
 
     public static string Hash(byte[] bytes) => Convert.ToHexString(SHA256.HashData(bytes));

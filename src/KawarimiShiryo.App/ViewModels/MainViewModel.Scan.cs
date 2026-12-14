@@ -178,7 +178,8 @@ public sealed partial class MainViewModel
                 }
 
                 ScanSummary = $"{_scan.Files.Count} ファイルを読み込み、テキスト片 {_scan.AllSegments.Count()} 件から {_catalog.Entries.Count} 種類の値を見つけました。" +
-                              (_scan.Skipped.Count > 0 ? $" 出力しないファイル: {_scan.Skipped.Count} 件（下の一覧）。" : string.Empty);
+                              (_scan.Skipped.Count > 0 ? $" 出力しないファイル: {_scan.Skipped.Count} 件（下の一覧）。" : string.Empty) +
+                              (_nerDetector is { Failures: > 0 } ner ? $" NER が失敗したテキスト片: {ner.Failures} 件（人名・社名の推定が抜けている可能性があります）。" : string.Empty);
                 StatusText = "スキャンが終わりました。「確認」で機密の一覧を確認してください。";
                 SelectedTab = TabReview;
             }

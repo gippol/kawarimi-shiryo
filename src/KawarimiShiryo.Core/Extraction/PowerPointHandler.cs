@@ -13,6 +13,9 @@ public sealed class PowerPointHandler : DocumentHandler
 
     public override bool IsPackage => true;
 
+    public override string? FindUnsafeContent(byte[] content) =>
+        OfficeCommon.FindUnsafeContent(content, (s, editable) => PresentationDocument.Open(s, editable));
+
     protected override byte[]? Walk(byte[] content, bool write, Action<TextUnit> visit) =>
         OfficeCommon.Run(content, write, (s, editable) => PresentationDocument.Open(s, editable), doc =>
         {
@@ -46,6 +49,46 @@ public sealed class PowerPointHandler : DocumentHandler
                             visit(new TextUnit { Location = $"スライド {slideNo} コメント", Kind = PartKind.Comment, Slots = [OfficeCommon.Slot(text)] });
                         }
                     }
+
+                    // 新しい形式のコメント（返信を含む）。作成者は authors 側にあり、書き出し時に匿名にする
+                    foreach (var modern in slidePart.Parts.Select(p => p.OpenXmlPart).OfType<PowerPointCommentPart>().ToList())
+                    {
+                        if (modern.CommentList is { } list)
+                        {
+                            WalkDrawingText(list, $"スライド {slideNo} コメント", PartKind.Comment, visit);
+                        }
+                    }
+                }
+
+                // スライドマスター・レイアウト（フッターの社名・ロゴの代わりの文字など）
+                var masterNo = 0;
+                foreach (var master in presentationPart.SlideMasterParts.ToList())
+                {
+                    masterNo++;
+                    if (master.SlideMaster is { } slideMaster)
+                    {
+                        WalkDrawingText(slideMaster, $"スライドマスター {masterNo}", PartKind.HeaderFooter, visit);
+                    }
+
+                    var layoutNo = 0;
+                    foreach (var layout in master.SlideLayoutParts.ToList())
+                    {
+                        layoutNo++;
+                        if (layout.SlideLayout is { } slideLayout)
+                        {
+                            WalkDrawingText(slideLayout, $"スライドマスター {masterNo} レイアウト {layoutNo}", PartKind.HeaderFooter, visit);
+                        }
+                    }
+                }
+
+                if (presentationPart.NotesMasterPart?.NotesMaster is { } notesMaster)
+                {
+                    WalkDrawingText(notesMaster, "ノートのマスター", PartKind.HeaderFooter, visit);
+                }
+
+                if (presentationPart.HandoutMasterPart?.HandoutMaster is { } handoutMaster)
+                {
+                    WalkDrawingText(handoutMaster, "配布資料のマスター", PartKind.HeaderFooter, visit);
                 }
 
                 foreach (var author in presentationPart.CommentAuthorsPart?.CommentAuthorList?.Elements<P.CommentAuthor>().ToList() ?? [])

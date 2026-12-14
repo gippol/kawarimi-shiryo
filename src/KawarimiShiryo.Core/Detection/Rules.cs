@@ -104,6 +104,11 @@ public sealed class ContextRule
     /// <summary>英数字のラベルは語として含まれるときだけ当てる（「SSID」は「BSSID」に当てない）。</summary>
     public static bool ContainsLabel(string text, string label)
     {
+        if (label.Length == 0)
+        {
+            return false;
+        }
+
         var index = 0;
         while ((index = text.IndexOf(label, index, StringComparison.OrdinalIgnoreCase)) >= 0)
         {

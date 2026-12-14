@@ -27,7 +27,7 @@ public sealed class Restorer
 
     public Restorer(MappingTable mapping)
     {
-        foreach (var e in mapping.Entries.Values)
+        foreach (var e in mapping.Entries.Values.Where(e => !string.IsNullOrEmpty(e.Dummy)))
         {
             _toOriginal.TryAdd(e.Dummy, e.Original);
             var safe = DummyGenerator.PathSafe(e.Dummy);
@@ -41,7 +41,7 @@ public sealed class Restorer
                 (TextNormalizer.IsAsciiWordChar(k[0]) ? @"(?<![A-Za-z0-9])" : string.Empty) +
                 Regex.Escape(k) +
                 (TextNormalizer.IsAsciiWordChar(k[^1]) ? @"(?![A-Za-z0-9])" : string.Empty));
-            _pattern = new Regex(string.Join("|", alternatives), RegexOptions.CultureInvariant);
+            _pattern = new Regex(string.Join("|", alternatives), RegexOptions.CultureInvariant, TimeSpan.FromSeconds(10));
         }
     }
 
@@ -57,7 +57,7 @@ public sealed class Restorer
     public FolderRestoreResult RestoreFolder(string inputRoot, string outputParent, FileScanner scanner, CancellationToken cancellationToken = default)
     {
         var scan = scanner.Scan(inputRoot, cancellationToken: cancellationToken);
-        var output = Path.Combine(Path.GetFullPath(outputParent), $"restored_{DateTime.Now:yyyyMMdd_HHmmss}");
+        var output = Export.Exporter.UniqueDirectory(Path.Combine(Path.GetFullPath(outputParent), $"restored_{DateTime.Now:yyyyMMdd_HHmmss}"));
         var editor = new RestoreEditor(this);
         var unresolved = new List<UnresolvedDummy>();
         var skipped = scan.Skipped.ToList();
@@ -71,7 +71,7 @@ public sealed class Restorer
                 var bytes = FileScanner.ReadAllBytesShared(file.FullPath);
                 var restored = file.Handler.Rewrite(file.RelativePath, bytes, editor);
                 var outRel = RestorePath(file.RelativePath);
-                var full = Path.Combine(output, outRel);
+                var full = Export.Exporter.EnsureInside(output, outRel);
                 Directory.CreateDirectory(Path.GetDirectoryName(full)!);
                 File.WriteAllBytes(full, restored);
                 count++;
@@ -81,7 +81,7 @@ public sealed class Restorer
                     unresolved.AddRange(FindUnresolved(segment.Text, outRel, segment.Location));
                 }
             }
-            catch (Exception ex) when (ex is IOException or InvalidDataException or InvalidOperationException or UnauthorizedAccessException)
+            catch (Exception ex) when (ex is IOException or InvalidDataException or InvalidOperationException or UnauthorizedAccessException or RegexMatchTimeoutException)
             {
                 skipped.Add(new SkippedFile(file.RelativePath, SkipReason.WriteFailed, ErrorText.Describe(ex)));
             }
@@ -113,7 +113,11 @@ public sealed class Restorer
             var isFile = i == parts.Length - 1;
             var stem = isFile ? Path.GetFileNameWithoutExtension(parts[i]) : parts[i];
             var ext = isFile ? Path.GetExtension(parts[i]) : string.Empty;
-            parts[i] = DummyGenerator.PathSafe(TextEditApplier.Apply(stem, FindEdits(stem))) + ext;
+            var edits = FindEdits(stem);
+            if (edits.Count > 0)
+            {
+                parts[i] = DummyGenerator.SafePathSegment(TextEditApplier.Apply(stem, edits)) + ext;
+            }
         }
 
         return Path.Combine(parts);

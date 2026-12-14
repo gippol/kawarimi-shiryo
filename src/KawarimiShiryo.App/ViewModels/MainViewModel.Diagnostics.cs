@@ -71,6 +71,13 @@ public sealed partial class MainViewModel
         StatusText = "ルールを読み直しました。反映するにはもう一度スキャンしてください。";
     }
 
+    // 試した後に中身を変えたら、もう一度「試す」まで追加できない（未検証のルールを保存しない）
+    partial void OnTesterIdChanged(string value) => TesterPassed = false;
+
+    partial void OnTesterCategoryChanged(string value) => TesterPassed = false;
+
+    partial void OnTesterIgnoreCaseChanged(bool value) => TesterPassed = false;
+
     partial void OnTesterPatternChanged(string value) => TesterPassed = false;
 
     partial void OnTesterMustMatchChanged(string value) => TesterPassed = false;
@@ -115,6 +122,12 @@ public sealed partial class MainViewModel
             }
         }
 
+        if (rule.Id.Length == 0)
+        {
+            sb.AppendLine("ID を入力してください。");
+            check = check with { Passed = false };
+        }
+
         if (_services.Rules.RegexRules.Any(r => r.Id == rule.Id) || _services.Rules.ContextRules.Any(r => r.Id == rule.Id))
         {
             sb.AppendLine($"ID「{rule.Id}」は既にあります。別の ID にしてください。");
@@ -155,12 +168,14 @@ public sealed partial class MainViewModel
         TesterResult = $"ルール「{rule.Id}」を追加しました（{_services.UserRulesPath}）。";
     }
 
-    private static string TomlString(string value) =>
-        "\"" + value.Replace("\\", "\\\\").Replace("\"", "\\\"") + "\"";
+    private static string TomlString(string value) => Core.Projects.ProjectStore.TomlQuote(value);
 
-    /// <summary>正規表現は TOML のリテラル文字列（バックスラッシュをそのまま書ける）で保存する。</summary>
+    /// <summary>
+    /// 正規表現は TOML のリテラル文字列（'…'。バックスラッシュをそのまま書ける）で保存する。
+    /// リテラル文字列で書けない値（' や改行・制御文字を含むもの）は、エスケープした基本文字列にする。
+    /// </summary>
     private static string TomlLiteral(string value) =>
-        value.Contains("'''") ? TomlString(value) : $"'''{value}'''";
+        value.Contains('\'') || value.Any(char.IsControl) ? TomlString(value) : $"'{value}'";
 }
 
 public sealed record NormalizationRow(string From, string To, string Note);

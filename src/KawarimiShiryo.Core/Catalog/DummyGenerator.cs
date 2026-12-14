@@ -69,6 +69,32 @@ public sealed partial class DummyGenerator(MappingTable mapping, Func<string, bo
         return sb.ToString();
     }
 
+    private static readonly HashSet<string> ReservedNames = new(
+        ["CON", "PRN", "AUX", "NUL", .. Enumerable.Range(1, 9).SelectMany(i => new[] { $"COM{i}", $"LPT{i}" })],
+        StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// 置き換えた後のフォルダ名・ファイル名（拡張子を除く）を、Windows で安全に使える形にする。
+    /// 「.」「..」（上のフォルダを指す）、予約名（CON・NUL など）、末尾の点・空白を避ける。
+    /// </summary>
+    public static string SafePathSegment(string name)
+    {
+        var safe = PathSafe(name);
+        if (safe.Length == 0 || safe.All(c => c == '.'))
+        {
+            return "_";
+        }
+
+        var trimmed = safe.TrimEnd('.', ' ');
+        if (trimmed.Length < safe.Length)
+        {
+            safe = trimmed + new string('_', safe.Length - trimmed.Length);
+        }
+
+        var stem = safe.Split('.')[0];
+        return ReservedNames.Contains(stem.TrimEnd(' ')) ? "_" + safe : safe;
+    }
+
     /// <summary>
     /// 区切り（ハイフン・括弧・空白）の位置を保ち、数字だけを 0 と連番に置き換える。
     /// 電話番号は先頭の数字のまとまり（市外局番）を残す。例: 03-5555-0181 → 03-0000-0001
@@ -113,12 +139,22 @@ public sealed partial class DummyGenerator(MappingTable mapping, Func<string, bo
         return new string(chars);
     }
 
-    /// <summary>文書用に予約されたアドレス（RFC 5737）を順に使う。</summary>
-    private static string TestNetAddress(int n)
+    /// <summary>
+    /// 文書用に予約されたアドレス（RFC 5737）を順に使う。使い切ったら（762 件を超えたら）
+    /// 試験用に予約された 198.18.0.0/15（RFC 2544）を使う。
+    /// </summary>
+    internal static string TestNetAddress(int n)
     {
         string[] blocks = ["192.0.2", "198.51.100", "203.0.113"];
         var block = (n - 1) / 254;
-        return block < blocks.Length ? $"{blocks[block]}.{(n - 1) % 254 + 1}" : $"192.0.2.{n}";
+        if (block < blocks.Length)
+        {
+            return $"{blocks[block]}.{(n - 1) % 254 + 1}";
+        }
+
+        var rest = n - 1 - blocks.Length * 254;
+        var third = rest / 254;
+        return $"198.{18 + third / 256}.{third % 256}.{rest % 254 + 1}";
     }
 
     private static string MacAddress(string original, int n)

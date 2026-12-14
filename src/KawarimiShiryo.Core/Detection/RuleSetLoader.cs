@@ -155,9 +155,9 @@ public static class RuleSetLoader
             return new RuleCheck(rule.Id, rule.Source, false, $"category「{rule.Category}」は不明な種類です");
         }
 
-        if (rule.Labels.Count == 0)
+        if (rule.Labels.Count == 0 || rule.Labels.Any(string.IsNullOrWhiteSpace))
         {
-            return new RuleCheck(rule.Id, rule.Source, false, "labels を1件以上書いてください");
+            return new RuleCheck(rule.Id, rule.Source, false, "labels を1件以上書いてください（空のラベルは使えません）");
         }
 
         try
@@ -174,8 +174,17 @@ public static class RuleSetLoader
             return new RuleCheck(rule.Id, rule.Source, false, "must_match と must_not_match の例をそれぞれ1件以上書いてください");
         }
 
-        var missed = rule.MustMatch.Where(e => !rule.IsMatch(e)).Select(e => $"{e.Label}={e.Value}").ToList();
-        var wrong = rule.MustNotMatch.Where(rule.IsMatch).Select(e => $"{e.Label}={e.Value}").ToList();
+        List<string> missed, wrong;
+        try
+        {
+            missed = rule.MustMatch.Where(e => !rule.IsMatch(e)).Select(e => $"{e.Label}={e.Value}").ToList();
+            wrong = rule.MustNotMatch.Where(rule.IsMatch).Select(e => $"{e.Label}={e.Value}").ToList();
+        }
+        catch (RegexMatchTimeoutException)
+        {
+            return new RuleCheck(rule.Id, rule.Source, false, "例の照合がタイムアウトしました（value_pattern を見直してください）");
+        }
+
         return missed.Count > 0 || wrong.Count > 0
             ? new RuleCheck(rule.Id, rule.Source, false, Describe(missed, wrong))
             : new RuleCheck(rule.Id, rule.Source, true, $"例 {rule.MustMatch.Count + rule.MustNotMatch.Count} 件すべて合格");

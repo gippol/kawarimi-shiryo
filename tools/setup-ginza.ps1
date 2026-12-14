@@ -1,16 +1,23 @@
 # GiNZA を NER として使う準備をする。
-#   1. リポジトリ直下に Python の仮想環境 .venv-ginza を作り、ginza とモデルを入れる
+#   1. %LOCALAPPDATA%\kawarimi-shiryo\.venv-ginza に Python の仮想環境を作り、ginza とモデルを入れる
 #   2. %LOCALAPPDATA%\kawarimi-shiryo\settings.json の NerEngine を "ginza" にする（-NoSettings で省略）
-# アプリは .venv-ginza\Scripts\python.exe と tools\ginza_ner_server.py を自動で探す。
+# アプリは .venv-ginza\Scripts\python.exe と、アプリのフォルダの tools\ginza_ner_server.py を自動で探す。
 # 設定を書き換えるので、アプリを閉じてから実行する。
 param(
     [ValidateSet("ja_ginza_electra", "ja_ginza")]
     [string]$Model = "ja_ginza_electra",   # 精度重視。軽くしたいときは ja_ginza
     [string]$PythonVersion = "3.12",       # GiNZA（spaCy）が対応している版
-    [string]$Destination = (Join-Path $PSScriptRoot "..\.venv-ginza"),
+    [string]$Destination = (Join-Path $env:LOCALAPPDATA "kawarimi-shiryo\.venv-ginza"),
     [switch]$NoSettings
 )
 $ErrorActionPreference = "Stop"
+
+# 動作を確かめた版に固定する（知らないうちに別の版が入らないように）
+$versions = @{
+    "ginza"            = "5.3.1"
+    "ja_ginza_electra" = "5.3.1"
+    "ja_ginza"         = "5.3.0"
+}
 
 $python = Join-Path $Destination "Scripts\python.exe"
 if (-not (Test-Path $python)) {
@@ -21,10 +28,11 @@ if (-not (Test-Path $python)) {
 
 Write-Host "ginza と $Model を入れています（数百 MB あります）"
 & $python -m pip install -U pip
-& $python -m pip install -U ginza $Model
+& $python -m pip install "ginza==$($versions['ginza'])" "$Model==$($versions[$Model])"
 if ($LASTEXITCODE -ne 0) { throw "pip install に失敗しました。" }
 
-& $python -c "import spacy; spacy.load('$Model'); print('GiNZA を読み込めました')"
+# モデル名はコードに埋め込まず、引数で渡す
+& $python -c "import sys, spacy; spacy.load(sys.argv[1]); print('GiNZA を読み込めました')" $Model
 if ($LASTEXITCODE -ne 0) { throw "GiNZA を読み込めませんでした。" }
 
 if (-not $NoSettings) {

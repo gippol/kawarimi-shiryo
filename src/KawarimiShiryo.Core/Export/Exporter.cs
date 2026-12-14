@@ -8,9 +8,15 @@ public sealed record ExportProgress(int Done, int Total, string Stage);
 
 /// <summary>
 /// 置換して一時フォルダへ書き出し、検証する。入力ファイルは絶対に開いて書き込まない。
+/// 一時フォルダは利用者のプロファイル配下（<paramref name="stagingRoot"/>）に作る。出力先が OneDrive や共有フォルダでも、
+/// 検証を通って確定するまでは同期・共有されない。
 /// </summary>
-public sealed class Exporter(Verifier verifier)
+public sealed class Exporter(Verifier verifier, string? stagingRoot = null)
 {
+    public static string DefaultStagingRoot => Path.Combine(AppIdentity.DefaultDataDirectory, "staging");
+
+    public string StagingRoot { get; } = Path.GetFullPath(stagingRoot ?? DefaultStagingRoot);
+
     public ExportSession Export(
         ScanResult scan,
         SecretCatalog catalog,
@@ -26,11 +32,13 @@ public sealed class Exporter(Verifier verifier)
         }
 
         Directory.CreateDirectory(parent);
+        Directory.CreateDirectory(StagingRoot);
         ExportSession.CleanupStale(parent);
+        ExportSession.CleanupStale(StagingRoot);
 
         var session = new ExportSession
         {
-            TempDirectory = Path.Combine(parent, ExportSession.TempPrefix + Guid.NewGuid().ToString("N")),
+            TempDirectory = Path.Combine(StagingRoot, ExportSession.TempPrefix + Guid.NewGuid().ToString("N")),
             FinalDirectory = UniqueDirectory(Path.Combine(parent, $"masked_{DateTime.Now:yyyyMMdd_HHmmss}")),
         };
         var temp = Directory.CreateDirectory(session.TempDirectory);
@@ -77,7 +85,7 @@ public sealed class Exporter(Verifier verifier)
                 }
 
                 var outRel = UniquePath(editor.MaskPath(file.RelativePath), usedPaths);
-                var outFull = Path.Combine(session.TempDirectory, outRel);
+                var outFull = EnsureInside(session.TempDirectory, outRel);
                 Directory.CreateDirectory(Path.GetDirectoryName(outFull)!);
                 File.WriteAllBytes(outFull, output);
                 session.Files.Add(new ExportedFile(file.RelativePath, outRel, file.Handler.FormatName));
@@ -95,6 +103,19 @@ public sealed class Exporter(Verifier verifier)
         }
     }
 
+    /// <summary>書き込み先が base の中にあることを確かめる（ダミーが「..」などでも外に書かない）。</summary>
+    public static string EnsureInside(string baseDirectory, string relative)
+    {
+        var full = Path.GetFullPath(Path.Combine(baseDirectory, relative));
+        var root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(baseDirectory)) + Path.DirectorySeparatorChar;
+        if (!full.StartsWith(root, StringComparison.OrdinalIgnoreCase))
+        {
+            throw new InvalidOperationException($"書き込み先がフォルダの外になります: {relative}");
+        }
+
+        return full;
+    }
+
     private static bool IsSameOrInside(string path, string root)
     {
         var p = Path.TrimEndingDirectorySeparator(path) + Path.DirectorySeparatorChar;
@@ -102,7 +123,7 @@ public sealed class Exporter(Verifier verifier)
         return p.StartsWith(r, StringComparison.OrdinalIgnoreCase);
     }
 
-    private static string UniqueDirectory(string path)
+    public static string UniqueDirectory(string path)
     {
         var candidate = path;
         for (var n = 2; Directory.Exists(candidate); n++)

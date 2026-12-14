@@ -60,7 +60,11 @@ public sealed class MaskingEditor : ITextEditor
             var stem = isFile ? Path.GetFileNameWithoutExtension(parts[i]) : parts[i];
             var ext = isFile ? Path.GetExtension(parts[i]) : string.Empty;
             var edits = TextEditApplier.Normalize(GetEdits(FileScanner.PathSegmentId(relativePath, i), PartKind.FileName, stem));
-            parts[i] = TextEditApplier.Apply(stem, edits) + ext;
+            if (edits.Count > 0)
+            {
+                // 置き換えた部分だけ、「..」や予約名にならないようにする（元の名前はそのまま）
+                parts[i] = DummyGenerator.SafePathSegment(TextEditApplier.Apply(stem, edits)) + ext;
+            }
         }
 
         return Path.Combine(parts);

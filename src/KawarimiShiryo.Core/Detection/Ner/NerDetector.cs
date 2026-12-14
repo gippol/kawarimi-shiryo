@@ -23,6 +23,11 @@ public sealed partial class NerDetector(INerEngine engine, IReadOnlySet<string>?
 
     public INerEngine Engine => engine;
 
+    private int _failures;
+
+    /// <summary>NER が失敗して、推定できなかったテキスト片の数（スキャンの結果に出す）。</summary>
+    public int Failures => Volatile.Read(ref _failures);
+
     public IEnumerable<Candidate> Detect(TextSegment segment)
     {
         if (segment.Normalized.Length < 2 || !segment.Normalized.Any(char.IsLetter))
@@ -37,7 +42,8 @@ public sealed partial class NerDetector(INerEngine engine, IReadOnlySet<string>?
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            // NER は補助なので、失敗しても他の検出器の結果で続ける
+            // NER は補助なので、失敗しても他の検出器の結果で続ける（失敗した数は数えて知らせる）
+            Interlocked.Increment(ref _failures);
             return [];
         }
 
