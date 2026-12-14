@@ -23,26 +23,47 @@ public sealed record FolderRestoreResult(
 public sealed class Restorer
 {
     private readonly Dictionary<string, string> _toOriginal = new(StringComparer.Ordinal);
+
+    /// <summary>ダミーごとに、前後の英数字の境界を見るか。</summary>
+    private readonly Dictionary<string, (bool Start, bool End)> _boundaries = new(StringComparer.Ordinal);
+
     private readonly Regex? _pattern;
 
     public Restorer(MappingTable mapping)
     {
         foreach (var e in mapping.Entries.Values.Where(e => !string.IsNullOrEmpty(e.Dummy)))
         {
-            _toOriginal.TryAdd(e.Dummy, e.Original);
-            var safe = DummyGenerator.PathSafe(e.Dummy);
-            _toOriginal.TryAdd(safe, e.Original);
+            Add(e.Dummy, e);
+            Add(DummyGenerator.PathSafe(e.Dummy), e);
         }
 
         if (_toOriginal.Count > 0)
         {
-            // 長いダミーから先に当てる（Person_001 が Person_0010 の一部に当たらないように境界も見る）
+            // 長いダミーから先に当てる（Person_1000 の一部が Person_100 に当たらないように）
             var alternatives = _toOriginal.Keys.OrderByDescending(k => k.Length).Select(k =>
-                (TextNormalizer.IsAsciiWordChar(k[0]) ? @"(?<![A-Za-z0-9])" : string.Empty) +
+                (_boundaries[k].Start ? @"(?<![A-Za-z0-9])" : string.Empty) +
                 Regex.Escape(k) +
-                (TextNormalizer.IsAsciiWordChar(k[^1]) ? @"(?![A-Za-z0-9])" : string.Empty));
+                (_boundaries[k].End ? @"(?![A-Za-z0-9])" : string.Empty));
             _pattern = new Regex(string.Join("|", alternatives), RegexOptions.CultureInvariant, TimeSpan.FromSeconds(10));
         }
+    }
+
+    /// <summary>
+    /// 境界は匿名化（<see cref="TextNormalizer.FindWithBoundary"/>）と同じ規則にする: 元の値の端が英数字のときだけ、
+    /// その側の隣が英数字の位置を除く。日本語の値は英数字の隣（"&amp;C鳳凰商事"・"第3鳳凰商事"）でも置き換わるので、
+    /// ダミーの形（Company_001 は英数字で始まる）で境界を決めると、その位置のダミーが元に戻らない。
+    /// </summary>
+    private void Add(string dummy, MappingEntry entry)
+    {
+        if (!_toOriginal.TryAdd(dummy, entry.Original))
+        {
+            return;
+        }
+
+        var key = string.IsNullOrEmpty(entry.Key) ? TextNormalizer.ToKey(entry.Original) : entry.Key;
+        _boundaries[dummy] = (
+            TextNormalizer.IsAsciiWordChar(dummy[0]) && (key.Length == 0 || TextNormalizer.IsAsciiWordChar(key[0])),
+            TextNormalizer.IsAsciiWordChar(dummy[^1]) && (key.Length == 0 || TextNormalizer.IsAsciiWordChar(key[^1])));
     }
 
     public int DummyCount => _toOriginal.Count;

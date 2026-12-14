@@ -103,6 +103,34 @@ public class RestoreTests
     }
 
     [Fact]
+    public void 英数字に隣り合う位置に入った日本語の値のダミーも元に戻す()
+    {
+        // 匿名化は「元の値」の端が英数字のときだけ境界を見るので、日本語の値は英数字の隣でも置き換わる。
+        // 復元も同じ規則にしないと、&CCompany_001（Excel のヘッダーの書式コード）や 第3Company_001 が戻らない
+        var m = new MappingTable();
+        m.Entries["鳳凰商事"] = new MappingEntry { Key = "鳳凰商事", Original = "鳳凰商事", Dummy = "Company_001", Category = SecretCategory.Company };
+        var restorer = new Restorer(m);
+
+        Assert.Equal("&C鳳凰商事 社外秘", restorer.RestoreText("&CCompany_001 社外秘").Text);
+        Assert.Equal("第3鳳凰商事", restorer.RestoreText("第3Company_001").Text);
+        Assert.Equal("鳳凰商事2024年度", restorer.RestoreText("Company_0012024年度").Text);
+        Assert.Equal("ABC鳳凰商事XYZ", restorer.RestoreText("ABCCompany_001XYZ").Text);
+    }
+
+    [Fact]
+    public void 英数字の値のダミーは英数字の語の一部では元に戻さない()
+    {
+        // 匿名化側でも "ACME" は "ACMEX" の中では置き換わらないので、復元側も境界を見る
+        var m = new MappingTable();
+        m.Entries["ACME"] = new MappingEntry { Key = "ACME", Original = "ACME", Dummy = "Company_002", Category = SecretCategory.Company };
+        var restorer = new Restorer(m);
+
+        Assert.Equal("ACME 御中", restorer.RestoreText("Company_002 御中").Text);
+        Assert.Equal("XCompany_002", restorer.RestoreText("XCompany_002").Text);
+        Assert.Equal("Company_0021", restorer.RestoreText("Company_0021").Text);
+    }
+
+    [Fact]
     public void ファイルとファイル名を元に戻す()
     {
         using var dir = new TempDir();
