@@ -197,7 +197,9 @@ public sealed partial class MainViewModel
         Directory.CreateDirectory(project.LogDirectory);
         var stamp = DateTime.Now.ToString("yyyyMMdd-HHmmss");
         // レポートには元の値を書かない
-        File.WriteAllText(Path.Combine(project.LogDirectory, $"report-{stamp}.txt"), ReportWriter.Summary(_session!, _catalog!));
+        File.WriteAllText(Path.Combine(project.LogDirectory, $"report-{stamp}.txt"), ReportWriter.Summary(_session!, _catalog!, _scan?.Skipped));
+        // 検証ツール（DocVerifier）が「出力しなかったファイル」を読むための記録
+        File.WriteAllText(Path.Combine(project.LogDirectory, $"report-{stamp}.json"), ReportWriter.Manifest(_session!, _scan?.Skipped, _scan?.InputRoot));
         if (KeepDecisionLog)
         {
             File.WriteAllText(Path.Combine(project.LogDirectory, $"decisions-{stamp}.txt"), ReportWriter.Decisions(_catalog!, _session!));

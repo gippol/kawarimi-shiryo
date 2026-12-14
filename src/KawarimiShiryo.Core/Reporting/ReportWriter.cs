@@ -1,7 +1,10 @@
 using System.Text;
+using System.Text.Encodings.Web;
+using System.Text.Json;
 using KawarimiShiryo.Core.Catalog;
 using KawarimiShiryo.Core.Detection;
 using KawarimiShiryo.Core.Export;
+using KawarimiShiryo.Core.Extraction;
 
 namespace KawarimiShiryo.Core.Reporting;
 
@@ -11,13 +14,15 @@ namespace KawarimiShiryo.Core.Reporting;
 /// </summary>
 public static class ReportWriter
 {
-    public static string Summary(ExportSession session, SecretCatalog catalog)
+    /// <param name="scanSkipped">スキャンの時点で外したファイル（未対応の形式・暗号化・マクロ入り等）。書き出し時に外したものと合わせて載せる。</param>
+    public static string Summary(ExportSession session, SecretCatalog catalog, IEnumerable<SkippedFile>? scanSkipped = null)
     {
+        var skipped = AllSkipped(session, scanSkipped);
         var sb = new StringBuilder();
         sb.AppendLine($"書き出し日時: {DateTime.Now:yyyy-MM-dd HH:mm:ss}");
         sb.AppendLine($"出力先: {(session.IsCommitted ? session.FinalDirectory : "(未確定)")}");
         sb.AppendLine($"出力したファイル: {session.Files.Count} 件");
-        sb.AppendLine($"出力しなかったファイル: {session.Skipped.Count} 件");
+        sb.AppendLine($"出力しなかったファイル: {skipped.Count} 件");
         sb.AppendLine($"検証で見つかったもの: {session.Findings.Count} 件（確認済み {session.Findings.Count(f => f.Acknowledged)} 件）");
         sb.AppendLine();
         sb.AppendLine("■ 置き換えた値（種類別）");
@@ -36,13 +41,52 @@ public static class ReportWriter
 
         sb.AppendLine();
         sb.AppendLine("■ 出力しなかったファイル");
-        foreach (var s in session.Skipped)
+        foreach (var s in skipped)
         {
             sb.AppendLine($"  [{s.ReasonText}] {s.RelativePath}  {s.Detail}");
         }
 
         return sb.ToString();
     }
+
+    /// <summary>
+    /// 書き出しの記録（機械で読める形）。出力しなかったファイルの一覧を、検証ツール（DocVerifier 等）が
+    /// 「復元側に無くて当然のファイル」として扱えるようにする。元の値は書かない（ファイル名は report-*.txt と同じく載る）。
+    /// </summary>
+    public static string Manifest(ExportSession session, IEnumerable<SkippedFile>? scanSkipped = null, string? inputRoot = null)
+    {
+        var manifest = new
+        {
+            format = ManifestFormat,
+            version = 1,
+            generatedAt = DateTimeOffset.Now,
+            inputRoot,
+            outputDirectory = session.IsCommitted ? session.FinalDirectory : null,
+            exported = session.Files.Select(f => new { sourcePath = Slash(f.SourcePath), outputPath = Slash(f.OutputPath), format = f.Format }),
+            skipped = AllSkipped(session, scanSkipped).Select(s => new
+            {
+                relativePath = Slash(s.RelativePath),
+                reason = s.Reason.ToString(),
+                reasonText = s.ReasonText,
+                detail = s.Detail,
+            }),
+        };
+
+        return JsonSerializer.Serialize(manifest, ManifestJsonOptions);
+    }
+
+    public const string ManifestFormat = "kawarimi-export-manifest";
+
+    private static readonly JsonSerializerOptions ManifestJsonOptions = new()
+    {
+        WriteIndented = true,
+        Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
+    };
+
+    private static List<SkippedFile> AllSkipped(ExportSession session, IEnumerable<SkippedFile>? scanSkipped) =>
+        (scanSkipped ?? []).Concat(session.Skipped).ToList();
+
+    private static string Slash(string path) => path.Replace('\\', '/');
 
     /// <summary>元の値を含む判定ログ（オプトイン）。</summary>
     public static string Decisions(SecretCatalog catalog, ExportSession session)
