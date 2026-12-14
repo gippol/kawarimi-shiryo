@@ -41,6 +41,47 @@ public class NerTests(ITestOutputHelper output)
         Assert.Null(NerLabels.ToCategory("O"));
     }
 
+    [Theory]
+    [InlineData("GOE_Other", SecretCategory.Place)]          // 川崎第二工場・横浜みなと病院・品川データセンター
+    [InlineData("Research_Institute", SecretCategory.Company)] // 青葉中央研究所
+    [InlineData("School", SecretCategory.Company)]           // 東都大学
+    [InlineData("Company_Group", SecretCategory.Company)]
+    [InlineData("Product_Other", SecretCategory.Product)]
+    public void GiNZAの施設と組織のラベルを機密の種類に対応させる(string label, string category)
+    {
+        Assert.Equal(category, NerLabels.ToCategory(label));
+    }
+
+    [Theory]
+    [InlineData("Government")]       // 経済産業省
+    [InlineData("City")]             // 横浜市
+    [InlineData("Province")]
+    [InlineData("Station")]
+    [InlineData("Position_Vocation")] // 部長・医師
+    [InlineData("Title_Other")]      // さん
+    public void GiNZAの公の名前と地名と役職は対象外にする(string label)
+    {
+        Assert.Null(NerLabels.ToCategory(label));
+    }
+
+    [Fact]
+    public void 診断用のラベルの説明は使うラベルだけを種類ごとにまとめる()
+    {
+        // BERT: B-/I- の接頭辞は1つにまとめ、O・LOC・EVT は対象外として数だけ出す
+        Assert.Equal(
+            "使うラベル: 人名（PER）・会社名（ORG）・拠点名（INS）・製品名（PRD）。ほかの 3 個は対象外",
+            NerLabels.Describe(["O", "B-PER", "I-PER", "B-ORG", "I-ORG", "B-LOC", "I-LOC", "B-INS", "B-PRD", "B-EVT"]));
+
+        // GiNZA: 並び順に関係なく 人名 → 会社名 → 拠点名 → 製品名 の順
+        Assert.Equal(
+            "使うラベル: 人名（Person）・会社名（Company・School）・拠点名（GOE_Other）。ほかの 2 個は対象外",
+            NerLabels.Describe(["City", "GOE_Other", "Company", "Person", "Government", "School"]));
+
+        Assert.Equal("使うラベル: 人名（Person）", NerLabels.Describe(["Person"]));
+        Assert.Equal("置き換えに使うラベルがありません（2 個はすべて対象外）", NerLabels.Describe(["City", "LOC"]));
+        Assert.Equal("ラベルがありません", NerLabels.Describe([]));
+    }
+
     [Fact]
     public void 敬称と区切りを除き確からしさの低いものと見出し語とダミーは拾わない()
     {

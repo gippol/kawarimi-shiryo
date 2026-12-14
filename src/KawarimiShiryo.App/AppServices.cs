@@ -24,13 +24,19 @@ public sealed class AppSettings
     /// <summary>スキャンで NER を使うか（スキャン画面のチェック）。</summary>
     public bool UseNer { get; set; } = true;
 
-    /// <summary>NER エンジン: auto（BERT のモデルがあれば使う）/ onnx / process（GiNZA など別プロセス）/ off。</summary>
+    /// <summary>NER エンジン: auto（BERT のモデルがあれば使う）/ onnx / ginza / process（GiNZA 以外も含む別プロセス）/ off。</summary>
     public string? NerEngine { get; set; } = "auto";
+
+    /// <summary>NerEngine = ginza のときの GiNZA のモデル（空なら ja_ginza_electra）。</summary>
+    public string? GinzaModel { get; set; }
 
     /// <summary>BERT（ONNX）のモデルのフォルダ（空なら既定の場所を探す）。</summary>
     public string? NerModelDirectory { get; set; }
 
-    /// <summary>NerEngine = process のときに起動するコマンドと引数（例: python と tools\ginza_ner_server.py）。</summary>
+    /// <summary>
+    /// NerEngine = process のときに起動するコマンドと引数（例: python と tools\ginza_ner_server.py）。
+    /// NerEngine = ginza のときは NerCommand だけを使い、Python の場所として扱う（空なら .venv-ginza を探す）。
+    /// </summary>
     public string? NerCommand { get; set; }
 
     public string? NerArguments { get; set; }

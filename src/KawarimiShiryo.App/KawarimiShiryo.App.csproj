@@ -28,6 +28,10 @@
     <None Update="Rules\default-rules.toml">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </None>
+    <!-- GiNZA のサーバー（NerEngine = ginza）。配布したアプリでも tools フォルダから見つけられるようにする -->
+    <None Include="..\..\tools\ginza_ner_server.py" Link="tools\ginza_ner_server.py">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </None>
   </ItemGroup>
 
 </Project>

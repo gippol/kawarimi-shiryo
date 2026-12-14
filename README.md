@@ -58,15 +58,33 @@ pwsh tools/download-ner-model.ps1
 
 ### GiNZA（別プロセス）
 
-`%LOCALAPPDATA%\kawarimi-shiryo\settings.json` で切り替えます。
+アプリを閉じて、次の1行を実行します（Python 3.12 が必要。`py -0p` で確かめられます）。
+
+```
+pwsh tools/setup-ginza.ps1              # 精度重視の ja_ginza_electra
+pwsh tools/setup-ginza.ps1 -Model ja_ginza   # 軽いモデル
+```
+
+リポジトリ直下に仮想環境 `.venv-ginza` を作って GiNZA を入れ、`%LOCALAPPDATA%\kawarimi-shiryo\settings.json` を `"NerEngine": "ginza"` にします。アプリは Python（`.venv-ginza\Scripts\python.exe`）とサーバー（`tools\ginza_ner_server.py`）を自動で探すので、パスを書く必要はありません。
+
+| 設定 | 内容 |
+|---|---|
+| `GinzaModel` | GiNZA のモデル（空なら `ja_ginza_electra`） |
+| `NerCommand` | 別の場所の Python を使うときだけ、その `python.exe` のパス |
+
+Python は `%LOCALAPPDATA%\kawarimi-shiryo\.venv-ginza` → アプリのフォルダとその上の階層の `.venv-ginza` の順に探します。BERT に戻すときは `NerEngine` を `auto` にします。
+
+### 別プロセスの NER（GiNZA 以外）
+
+`tools/ginza_ner_server.py` は標準入出力の JSON Lines でやり取りします（取り決めは `ProcessNerEngine.cs`）。同じ取り決めに従えば、GiNZA 以外のエンジンもつなげます。
 
 ```json
 "NerEngine": "process",
 "NerCommand": "python",
-"NerArguments": "C:\\path\\to\\tools\\ginza_ner_server.py --model ja_ginza_electra"
+"NerArguments": "C:\\path\\to\\my_ner_server.py"
 ```
 
-`tools/ginza_ner_server.py` は標準入出力の JSON Lines でやり取りします（取り決めは `ProcessNerEngine.cs`）。同じ取り決めに従えば、GiNZA 以外のエンジンもつなげます。`NerEngine` は `auto`（BERT のモデルがあれば使う）/ `onnx` / `process` / `off`。
+`NerEngine` は `auto`（BERT のモデルがあれば使う）/ `onnx` / `ginza` / `process` / `off`。
 
 ## 未実装
 

@@ -13,7 +13,7 @@
 
 ## NER
 
-- [ ] GiNZA の実機での確認（`tools/ginza_ner_server.py` と取り決めは用意済み。Python に GiNZA を入れて試す）
+- [ ] GiNZA の実機での確認（`pwsh tools/setup-ginza.ps1` で準備できるようにした。実際に入れて、スキャンの結果を BERT と比べる）
 - [ ] NER の設定（BERT / GiNZA / 使わない、モデルの場所）を画面から変えられるようにする（今は settings.json を直接書く）
 - [ ] `VLAN-xxx`・`LOC-xxx` のような機器・拠点コードが製品名として拾われる件を見直す（今は「安全側」として置き換えている）
 

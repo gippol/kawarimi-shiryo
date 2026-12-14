@@ -3,3 +3,4 @@ obj/
 models/
 *.user
 .vs/
+.venv-ginza/
